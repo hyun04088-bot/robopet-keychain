@@ -107,7 +107,147 @@
         🍎 <b>아이폰 안내:</b> 사파리에서도 커플 그림판·<b>비공개 키링 위치 지도 보기</b>는 바로 됩니다! 내 키링과 직접 <b>BLE 연결</b>할 때는 무료 앱 <b>'Bluefy'</b> 브라우저에서 열어주세요.
       </div>
     </section>
-    <!-- TAB 4: 📍 나만 보는 비공개 위치 지도 · 🌤️ 날씨 · 🚌 버스 (v2.2) -->
+
+    <!-- 4개 메인 탭 전환 버튼 -->
+    <nav class="grid grid-cols-4 gap-1.5 bg-slate-900/90 p-1.5 rounded-2xl border border-slate-800">
+      <button id="tabSend" class="py-2 rounded-xl text-[11px] font-bold transition relative bg-gradient-to-r from-pink-500 to-rose-500 text-white shadow-md">
+        🎨 그림보내기
+      </button>
+      <button id="tabReceive" class="py-2 rounded-xl text-[11px] font-bold text-slate-400 hover:text-slate-200 transition relative">
+        📥 수신함
+        <span id="unreadBadge" class="hidden absolute -top-1 -right-1 w-2.5 h-2.5 rounded-full bg-rose-500"></span>
+      </button>
+      <button id="tabSync" class="py-2 rounded-xl text-[11px] font-bold text-slate-400 hover:text-slate-200 transition relative">
+        🕰️ 시계·디데이
+      </button>
+      <button id="tabLive" class="py-2 rounded-xl text-[11px] font-bold text-slate-400 hover:text-slate-200 transition relative">
+        📍 위치·날씨
+      </button>
+    </nav>
+
+    <!-- TAB 1: 🎨 커플 그림판 & 톡톡 -->
+    <section id="panelSend" class="rounded-3xl bg-slate-900/85 border border-slate-800 p-4 shadow-xl space-y-4">
+      <div class="flex items-center justify-between">
+        <span id="sendTargetLabel" class="text-xs font-bold text-sky-300">🎯 받는 곳: 연인(B)의 키링</span>
+        <label class="flex items-center gap-1.5 text-[11px] text-slate-400 cursor-pointer">
+          <input type="checkbox" id="chkSelfTest" class="rounded accent-sky-500" />
+          <span>내 수신함 동시 테스트</span>
+        </label>
+      </div>
+
+      <div class="flex justify-center">
+        <div class="keychain-bezel p-3.5 rounded-[44px] border border-slate-700/80">
+          <canvas id="sendCanvas" width="240" height="280" class="keychain-canvas w-[240px] h-[280px] block cursor-crosshair"></canvas>
+        </div>
+      </div>
+
+      <!-- 색상 팔레트 & 빠른 스탬프 -->
+      <div class="space-y-2.5">
+        <div class="flex items-center justify-center gap-2.5 flex-wrap">
+          <button class="swatch-btn active w-7 h-7 rounded-full border border-slate-600" data-color="22E8FF" style="background:#22E8FF"></button>
+          <button class="swatch-btn w-7 h-7 rounded-full border border-slate-600" data-color="FFFFFF" style="background:#FFFFFF"></button>
+          <button class="swatch-btn w-7 h-7 rounded-full border border-slate-600" data-color="FB7185" style="background:#FB7185"></button>
+          <button class="swatch-btn w-7 h-7 rounded-full border border-slate-600" data-color="FACC15" style="background:#FACC15"></button>
+          <button class="swatch-btn w-7 h-7 rounded-full border border-slate-600" data-color="4ADE80" style="background:#4ADE80"></button>
+          <button class="swatch-btn w-7 h-7 rounded-full border border-slate-600" data-color="C084FC" style="background:#C084FC"></button>
+          <button class="swatch-btn w-7 h-7 rounded-full border border-slate-600" data-color="FB923C" style="background:#FB923C"></button>
+          <button class="swatch-btn w-7 h-7 rounded-full border border-slate-500" data-color="000000" style="background:#000000" title="지우개"></button>
+        </div>
+
+        <div class="flex items-center gap-2.5 px-1">
+          <span class="text-[11px] font-semibold text-slate-400">펜 굵기</span>
+          <input id="penSize" type="range" min="1" max="10" value="4" class="flex-1 accent-sky-400" />
+          <span id="penSizeVal" class="text-[11px] font-mono text-sky-300 w-8 text-right">4px</span>
+          <div class="flex gap-1">
+            <button onclick="stampShape('heart')" class="px-2 py-1 rounded-lg bg-slate-800 text-xs">❤️</button>
+            <button onclick="stampShape('star')" class="px-2 py-1 rounded-lg bg-slate-800 text-xs">⭐</button>
+            <button onclick="stampShape('smile')" class="px-2 py-1 rounded-lg bg-slate-800 text-xs">😊</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="grid grid-cols-2 gap-2.5">
+        <button id="btnClearRemote" class="py-2.5 rounded-2xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-xs font-bold text-slate-200 transition active:scale-95">
+          🗑️ 상대 화면 지우기
+        </button>
+        <button id="btnSaveRemote" class="py-2.5 rounded-2xl bg-emerald-600 hover:bg-emerald-500 text-xs font-bold text-white shadow-lg shadow-emerald-600/20 transition active:scale-95">
+          💾 상대 키링에 저장
+        </button>
+      </div>
+
+      <div class="rounded-2xl bg-slate-950/70 border border-pink-500/25 p-3 space-y-2">
+        <div class="text-xs font-bold text-pink-300">💌 원터치 커플 상태 톡톡 (연인 키링에 컬러 팝업!)</div>
+        <div class="grid grid-cols-3 gap-1.5">
+          <button onclick="sendQuickTalk(0)" class="py-2 rounded-xl bg-rose-500/20 hover:bg-rose-500/35 border border-rose-500/40 text-xs font-bold text-rose-200 active:scale-95">💕 보고싶어</button>
+          <button onclick="sendQuickTalk(1)" class="py-2 rounded-xl bg-sky-500/20 hover:bg-sky-500/35 border border-sky-500/40 text-xs font-bold text-sky-200 active:scale-95">🏃 퇴근 중!</button>
+          <button onclick="sendQuickTalk(2)" class="py-2 rounded-xl bg-orange-500/20 hover:bg-orange-500/35 border border-orange-500/40 text-xs font-bold text-orange-200 active:scale-95">🍔 밥 먹자!</button>
+          <button onclick="sendQuickTalk(3)" class="py-2 rounded-xl bg-pink-500/20 hover:bg-pink-500/35 border border-pink-500/40 text-xs font-bold text-pink-200 active:scale-95">❤️ 사랑해!</button>
+          <button onclick="sendQuickTalk(4)" class="py-2 rounded-xl bg-emerald-500/20 hover:bg-emerald-500/35 border border-emerald-500/40 text-xs font-bold text-emerald-200 active:scale-95">📞 전화해줘</button>
+          <button onclick="sendQuickTalk(5)" class="py-2 rounded-xl bg-purple-500/20 hover:bg-purple-500/35 border border-purple-500/40 text-xs font-bold text-purple-200 active:scale-95">🌙 잘 자요</button>
+        </div>
+      </div>
+
+      <button id="btnSendHeart" class="w-full py-3 rounded-2xl bg-gradient-to-r from-pink-600 via-rose-500 to-orange-500 hover:brightness-110 text-white text-sm font-extrabold shadow-xl shadow-rose-600/30 transition active:scale-95 flex items-center justify-center gap-2">
+        <span>💓</span> 연인 키링 하트 콕 찌르기!
+      </button>
+    </section>
+
+    <!-- TAB 2: 📥 내 키링 수신함 -->
+    <section id="panelReceive" class="hidden rounded-3xl bg-slate-900/85 border border-slate-800 p-4 shadow-xl space-y-4">
+      <div class="flex items-center justify-between">
+        <span class="text-xs font-bold text-slate-300">📥 연인이 내 키링으로 보낸 화면</span>
+        <span id="bleForwardBadge" class="text-[11px] font-semibold px-2.5 py-1 rounded-full bg-slate-800 text-slate-400">BLE 자동전달 대기</span>
+      </div>
+
+      <div class="flex justify-center">
+        <div class="keychain-bezel p-3.5 rounded-[44px] border border-slate-700/80 relative">
+          <canvas id="recvCanvas" width="240" height="280" class="keychain-canvas w-[240px] h-[280px] block"></canvas>
+          <div id="heartOverlay" class="pointer-events-none hidden absolute inset-0 flex flex-col items-center justify-center">
+            <div class="text-6xl drop-shadow-[0_0_20px_rgba(251,113,133,0.9)]">💖</div>
+            <div id="heartOverlayText" class="mt-2 px-3 py-1 rounded-full bg-rose-500/90 text-white text-xs font-extrabold shadow-lg">연인이 콕 찔렀어요!</div>
+          </div>
+        </div>
+      </div>
+
+      <button id="btnSyncLastToBle" class="w-full py-2.5 rounded-2xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-xs font-bold text-sky-300 transition active:scale-95">
+        🔄 방금 받은 그림 내 키링에 다시 보내기
+      </button>
+    </section>
+
+    <!-- TAB 3: 🕰️ 시계 · 커플 디데이 · 만보기 목표 -->
+    <section id="panelSync" class="hidden rounded-3xl bg-slate-900/85 border border-slate-800 p-4 shadow-xl space-y-4">
+      <div class="rounded-2xl bg-gradient-to-br from-pink-500/15 to-indigo-500/15 border border-pink-500/30 p-3.5 text-center space-y-1">
+        <div class="text-[11px] text-pink-200 font-semibold" id="previewDdayLabel">💖 우리 함께한 날</div>
+        <div class="text-3xl font-extrabold tracking-tight text-white" id="previewDdayCount">D+1</div>
+        <div class="text-xs font-mono text-slate-300" id="previewClockNow">--:--:--</div>
+      </div>
+
+      <div class="space-y-3">
+        <div>
+          <label class="block text-xs font-semibold text-slate-300 mb-1">💖 디데이 기준 날짜</label>
+          <input id="ddayDateInput" type="date" class="w-full px-3.5 py-2.5 rounded-xl bg-slate-950 border border-slate-700 text-sm text-white" />
+        </div>
+        <div>
+          <label class="block text-xs font-semibold text-slate-300 mb-1">✏️ 디데이 문구</label>
+          <input id="ddayLabelInput" type="text" maxlength="16" placeholder="예: 우리 함께한 날" class="w-full px-3.5 py-2.5 rounded-xl bg-slate-950 border border-slate-700 text-sm text-white" />
+        </div>
+        <div>
+          <label class="block text-xs font-semibold text-slate-300 mb-1">👟 만보기 하루 목표 걸음수</label>
+          <input id="stepGoalInput" type="number" min="500" max="50000" step="500" value="8000" class="w-full px-3.5 py-2.5 rounded-xl bg-slate-950 border border-slate-700 text-sm text-white" />
+        </div>
+      </div>
+
+      <div class="grid grid-cols-1 gap-2.5 pt-1">
+        <button id="btnSyncClockDday" class="w-full py-3 rounded-2xl bg-gradient-to-r from-sky-500 to-indigo-600 text-white text-xs font-extrabold shadow-lg active:scale-95">
+          🕰️ 내 키링에 현재시간 + 디데이 + 만보기 동기화
+        </button>
+        <button id="btnSendDdayToPartner" class="w-full py-2.5 rounded-2xl bg-pink-600/90 hover:bg-pink-500 text-white text-xs font-bold active:scale-95">
+          💌 연인 키링에도 똑같은 디데이 보내주기
+        </button>
+      </div>
+    </section>
+
+    <!-- TAB 4: 📍 나만 보는 비공개 위치 지도 · 🌤️ 날씨 · 🚌 버스 -->
     <section id="panelLive" class="hidden space-y-4">
 
       <!-- 1) 📍 나만 보는 비공개 키링 위치 지도 & 분실 추적 -->
@@ -122,7 +262,6 @@
           </button>
         </div>
 
-        <!-- 실제 인터랙티브 지도 -->
         <div class="relative rounded-2xl overflow-hidden border border-slate-700">
           <div id="liveMap"></div>
           <div id="mapOverlayBadge" class="absolute top-2 right-2 z-[400] px-2.5 py-1 rounded-full bg-slate-950/85 border border-slate-700 text-[10px] font-bold text-sky-300 backdrop-blur-sm">
@@ -130,7 +269,6 @@
           </div>
         </div>
 
-        <!-- 키링 상태 & 남은 거리 카드 -->
         <div class="grid grid-cols-3 gap-1.5 text-center">
           <div class="rounded-xl bg-slate-950/80 border border-slate-800 p-2">
             <div class="text-[10px] text-slate-400">키링 상태</div>
@@ -171,154 +309,13 @@
             </div>
           </div>
         </div>
-      </div>
 
-      <div class="grid grid-cols-2 gap-2.5">
-        <button id="btnClearRemote" class="py-2.5 rounded-2xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-xs font-bold text-slate-200 transition active:scale-95">
-          🗑️ 상대 화면 지우기
-        </button>
-        <button id="btnSaveRemote" class="py-2.5 rounded-2xl bg-emerald-600 hover:bg-emerald-500 text-xs font-bold text-white shadow-lg shadow-emerald-600/20 transition active:scale-95">
-          💾 상대 키링에 저장
-        </button>
-      </div>
-
-      <div class="rounded-2xl bg-slate-950/70 border border-pink-500/25 p-3 space-y-2">
-        <div class="text-xs font-bold text-pink-300">💌 원터치 커플 상태 톡톡 (연인 키링에 컬러 팝업!)</div>
-        <div class="grid grid-cols-3 gap-1.5">
-          <button onclick="sendQuickTalk(0)" class="py-2 rounded-xl bg-rose-500/20 hover:bg-rose-500/35 border border-rose-500/40 text-xs font-bold text-rose-200 active:scale-95">💕 보고싶어</button>
-          <button onclick="sendQuickTalk(1)" class="py-2 rounded-xl bg-sky-500/20 hover:bg-sky-500/35 border border-sky-500/40 text-xs font-bold text-sky-200 active:scale-95">🏃 퇴근 중!</button>
-          <button onclick="sendQuickTalk(2)" class="py-2 rounded-xl bg-orange-500/20 hover:bg-orange-500/35 border border-orange-500/40 text-xs font-bold text-orange-200 active:scale-95">🍔 밥 먹자!</button>
-          <button onclick="sendQuickTalk(3)" class="py-2 rounded-xl bg-pink-500/20 hover:bg-pink-500/35 border border-pink-500/40 text-xs font-bold text-pink-200 active:scale-95">❤️ 사랑해!</button>
-          <button onclick="sendQuickTalk(4)" class="py-2 rounded-xl bg-emerald-500/20 hover:bg-emerald-500/35 border border-emerald-500/40 text-xs font-bold text-emerald-200 active:scale-95">📞 전화해줘</button>
-          <button onclick="sendQuickTalk(5)" class="py-2 rounded-xl bg-purple-500/20 hover:bg-purple-500/35 border border-purple-500/40 text-xs font-bold text-purple-200 active:scale-95">🌙 잘 자요</button>
-        </div>
-      </div>
-
-      <button id="btnSendHeart" class="w-full py-3 rounded-2xl bg-gradient-to-r from-pink-600 via-rose-500 to-orange-500 hover:brightness-110 text-white text-sm font-extrabold shadow-xl shadow-rose-600/30 transition active:scale-95 flex items-center justify-center gap-2">
-        <span>💓</span> 연인 키링 하트 콕 찌르기!
-      </button>
-    </section>
-
-    <!-- TAB 2: 내 키링 수신함 -->
-    <section id="panelReceive" class="hidden rounded-3xl bg-slate-900/85 border border-slate-800 p-4 shadow-xl space-y-4">
-      <div class="flex items-center justify-between">
-        <span class="text-xs font-bold text-slate-300">📥 연인이 내 키링으로 보낸 화면</span>
-        <span id="bleForwardBadge" class="text-[11px] font-semibold px-2.5 py-1 rounded-full bg-slate-800 text-slate-400">BLE 자동전달 대기</span>
-      </div>
-
-      <div class="flex justify-center">
-        <div class="keychain-bezel p-3.5 rounded-[44px] border border-slate-700/80 relative">
-          <canvas id="recvCanvas" width="240" height="280" class="keychain-canvas w-[240px] h-[280px] block"></canvas>
-          <div id="heartOverlay" class="pointer-events-none hidden absolute inset-0 flex flex-col items-center justify-center">
-            <div class="text-6xl drop-shadow-[0_0_20px_rgba(251,113,133,0.9)]">💖</div>
-            <div id="heartOverlayText" class="mt-2 px-3 py-1 rounded-full bg-rose-500/90 text-white text-xs font-extrabold shadow-lg">연인이 콕 찔렀어요!</div>
-          </div>
-        </div>
-      </div>
-
-      <button id="btnSyncLastToBle" class="w-full py-2.5 rounded-2xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-xs font-bold text-sky-300 transition active:scale-95">
-        🔄 방금 받은 그림 내 키링에 다시 보내기
-      </button>
-    </section>
-
-    <!-- TAB 3: 시계 · 커플 디데이 · 만보기 목표 -->
-    <section id="panelSync" class="hidden rounded-3xl bg-slate-900/85 border border-slate-800 p-4 shadow-xl space-y-4">
-      <div class="rounded-2xl bg-gradient-to-br from-pink-500/15 to-indigo-500/15 border border-pink-500/30 p-3.5 text-center space-y-1">
-        <div class="text-[11px] text-pink-200 font-semibold" id="previewDdayLabel">💖 우리 함께한 날</div>
-        <div class="text-3xl font-extrabold tracking-tight text-white" id="previewDdayCount">D+1</div>
-        <div class="text-xs font-mono text-slate-300" id="previewClockNow">--:--:--</div>
-      </div>
-
-      <div class="space-y-3">
-        <div>
-          <label class="block text-xs font-semibold text-slate-300 mb-1">💖 디데이 기준 날짜</label>
-          <input id="ddayDateInput" type="date" class="w-full px-3.5 py-2.5 rounded-xl bg-slate-950 border border-slate-700 text-sm text-white" />
-        </div>
-        <div>
-          <label class="block text-xs font-semibold text-slate-300 mb-1">✏️ 디데이 문구</label>
-          <input id="ddayLabelInput" type="text" maxlength="16" placeholder="예: 우리 함께한 날" class="w-full px-3.5 py-2.5 rounded-xl bg-slate-950 border border-slate-700 text-sm text-white" />
-        </div>
-        <div>
-          <label class="block text-xs font-semibold text-slate-300 mb-1">👟 만보기 하루 목표 걸음수</label>
-          <input id="stepGoalInput" type="number" min="500" max="50000" step="500" value="8000" class="w-full px-3.5 py-2.5 rounded-xl bg-slate-950 border border-slate-700 text-sm text-white" />
-        </div>
-      </div>
-
-      <div class="grid grid-cols-1 gap-2.5 pt-1">
-        <button id="btnSyncClockDday" class="w-full py-3 rounded-2xl bg-gradient-to-r from-sky-500 to-indigo-600 text-white text-xs font-extrabold shadow-lg active:scale-95">
-          🕰️ 내 키링에 현재시간 + 디데이 + 만보기 동기화
-        </button>
-        <button id="btnSendDdayToPartner" class="w-full py-2.5 rounded-2xl bg-pink-600/90 hover:bg-pink-500 text-white text-xs font-bold active:scale-95">
-          💌 연인 키링에도 똑같은 디데이 보내주기
-        </button>
-      </div>
-    </section>
-
-    <!-- TAB 4: 📍 실시간 키링 위치 지도 · 🌤️ 날씨 · 🚌 버스 (v2.1 UPGRADE!) -->
-    <section id="panelLive" class="hidden space-y-4">
-
-      <!-- 1) 📍 실시간 키링 위치 지도 & 분실 추적 (NEW Live Map!) -->
-      <div class="rounded-3xl bg-slate-900/85 border border-rose-500/40 p-4 shadow-xl space-y-3">
-        <div class="flex items-center justify-between gap-2">
-          <div>
-            <h2 class="text-sm font-extrabold text-rose-300">📍 키링 실시간 위치 지도</h2>
-            <p class="text-[10px] text-slate-400">내 폰 ↔ 다른 폰(아이폰/갤럭시)·연인 폰 실시간 확인</p>
-          </div>
-          <button id="btnToggleLiveTrack" class="px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-[11px] font-extrabold text-white shadow-md active:scale-95 shrink-0">
-            📡 실시간 추적 시작
-          </button>
-        </div>
-
-        <!-- 실제 인터랙티브 지도 -->
-        <div class="relative rounded-2xl overflow-hidden border border-slate-700">
-          <div id="liveMap"></div>
-          <div id="mapOverlayBadge" class="absolute top-2 right-2 z-[400] px-2.5 py-1 rounded-full bg-slate-950/85 border border-slate-700 text-[10px] font-bold text-sky-300 backdrop-blur-sm">
-            위치 대기 중
-          </div>
-        </div>
-
-        <!-- 키링 상태 & 남은 거리 카드 -->
-        <div class="grid grid-cols-3 gap-1.5 text-center">
-          <div class="rounded-xl bg-slate-950/80 border border-slate-800 p-2">
-            <div class="text-[10px] text-slate-400">키링 상태</div>
-            <div id="trackerStateTxt" class="text-xs font-extrabold text-slate-200 mt-0.5">대기</div>
-          </div>
-          <div class="rounded-xl bg-slate-950/80 border border-slate-800 p-2">
-            <div class="text-[10px] text-slate-400">키링 배터리</div>
-            <div id="trackerBatTxt" class="text-xs font-extrabold text-emerald-300 mt-0.5">--%</div>
-          </div>
-          <div class="rounded-xl bg-slate-950/80 border border-slate-800 p-2">
-            <div class="text-[10px] text-slate-400">나와의 거리</div>
-            <div id="trackerDistTxt" class="text-xs font-extrabold text-amber-300 mt-0.5">-- m</div>
-          </div>
-        </div>
-
-        <div class="rounded-2xl bg-slate-950/80 border border-slate-800 p-2.5 space-y-1.5">
-          <div class="flex items-center justify-between text-[11px]">
-            <span class="text-slate-400 font-semibold">마지막 확인 시각</span>
-            <span id="lastLocTime" class="font-mono text-sky-300">기록 없음</span>
-          </div>
-          <div id="lastLocCoord" class="text-[11px] font-mono text-slate-300 truncate">BLE 연결 또는 [실시간 추적 시작]을 눌러주세요.</div>
-          <div class="flex items-center justify-between pt-1">
-            <label class="flex items-center gap-1.5 text-[11px] text-amber-300 font-semibold cursor-pointer">
-              <input type="checkbox" id="chkAntiLoss" class="rounded accent-rose-500" />
-              <span>연결 끊김(분실) 시 경보</span>
-            </label>
-            <label class="flex items-center gap-1.5 text-[11px] text-sky-300 font-semibold cursor-pointer">
-              <input type="checkbox" id="chkShareLive" class="rounded accent-sky-500" checked />
-              <span>다른 폰/연인과 위치공유</span>
-            </label>
-          </div>
-        </div>
-
-        <!-- 외부 지도 길찾기 -->
         <div class="grid grid-cols-3 gap-1.5">
           <button onclick="openLostMap('naver')" class="py-2 rounded-xl bg-emerald-600/25 border border-emerald-500/40 text-[11px] font-bold text-emerald-200 active:scale-95">네이버지도</button>
           <button onclick="openLostMap('kakao')" class="py-2 rounded-xl bg-yellow-500/20 border border-yellow-500/40 text-[11px] font-bold text-yellow-200 active:scale-95">카카오맵</button>
           <button onclick="openLostMap('google')" class="py-2 rounded-xl bg-sky-500/20 border border-sky-500/40 text-[11px] font-bold text-sky-200 active:scale-95">구글지도</button>
         </div>
 
-        <!-- 원격 사이렌 & 분실 연락처 -->
         <div class="grid grid-cols-2 gap-2">
           <button id="btnRingKeychain" class="py-2.5 rounded-2xl bg-rose-600 hover:bg-rose-500 text-white text-xs font-extrabold shadow-lg shadow-rose-600/25 active:scale-95">
             🚨 내 키링 사이렌 울리기
@@ -336,7 +333,7 @@
         </div>
       </div>
 
-      <!-- 2) 실시간 날씨 자동 동기화 카드 -->
+      <!-- 2) 🌤️ 실시간 날씨 자동 동기화 카드 -->
       <div class="rounded-3xl bg-slate-900/85 border border-slate-800 p-4 shadow-xl space-y-3">
         <div class="flex items-center justify-between">
           <h2 class="text-sm font-extrabold text-sky-300">🌤️ 실시간 날씨 & 창가 고양이 연동</h2>
@@ -353,7 +350,7 @@
         </div>
       </div>
 
-      <!-- 3) 출퇴근 버스 도착 알림 카드 -->
+      <!-- 3) 🚌 출퇴근 버스 도착 알림 카드 -->
       <div class="rounded-3xl bg-slate-900/85 border border-slate-800 p-4 shadow-xl space-y-3">
         <div class="flex items-center justify-between">
           <h2 class="text-sm font-extrabold text-emerald-300">🚌 출퇴근 버스 도착 알림</h2>
@@ -434,9 +431,6 @@
   </div>
 
   <script>
-    // =========================================================================
-    // 1. 설정 & 상태 (v2.2: 나만 보는 비공개 위치 지도 + window_cat.h K:텔레메트리)
-    // =========================================================================
     const SERVICE_UUID = '6e400001-b5a3-f393-e0a9-e50e24dcca9e';
     const DRAW_RX_UUID = '6e400003-b5a3-f393-e0a9-e50e24dcca9e';
     const DRAW_TX_UUID = '6e400004-b5a3-f393-e0a9-e50e24dcca9e';
@@ -473,7 +467,6 @@
     let strokeBatch = [], batchTimer = null, receivedReplayLog = [];
     let weatherAutoTimer = null, alarmAudioCtx = null, alarmLoopTimer = null;
 
-    // 실시간 위치 지도 상태
     let leafletMap = null, keychainMarker = null, accuracyCircle = null, myPhoneMarker = null;
     let geoWatchId = null, liveTrackingOn = false;
     let lastPhonePos = null;
@@ -489,7 +482,6 @@
     clearCanvasCtx(sendCtx); clearCanvasCtx(recvCtx);
     if (!navigator.bluetooth) document.getElementById('iosHint').classList.remove('hidden');
 
-    // UI 초기값 반영
     document.getElementById('ddayDateInput').value = cfg.dday;
     document.getElementById('ddayLabelInput').value = cfg.dlabel;
     document.getElementById('stepGoalInput').value = cfg.goal;
@@ -520,9 +512,6 @@
     document.getElementById('ddayDateInput').addEventListener('input', updateDdayPreview);
     document.getElementById('ddayLabelInput').addEventListener('input', updateDdayPreview);
 
-    // =========================================================================
-    // 2. 토스트, 로그, 알람 사운드
-    // =========================================================================
     let toastTimer = null;
     function showToast(msg) {
       const el = document.getElementById('toast');
@@ -586,9 +575,6 @@
       stopPhoneAlarmAudio(); document.getElementById('phoneAlarmModal').classList.add('hidden');
     });
 
-    // =========================================================================
-    // 3. 📍 실시간 인터랙티브 지도 (Leaflet) + 거리 계산 + MQTT 실시간 위치 공유
-    // =========================================================================
     function haversineMeters(lat1, lon1, lat2, lon2) {
       const R = 6371000;
       const dLat = (lat2 - lat1) * Math.PI / 180;
@@ -663,7 +649,6 @@
     }
 
     function broadcastKeychainLocation(loc) {
-      // 위치 정보는 커플 방(cfg.room)에 절대 전송하지 않고, 개인 비밀키가 있을 때만 내 다른 기기로 전송!
       const privTopic = getPrivateTrackerTopic();
       if (privTopic && mqttClient && mqttConnected) {
         mqttClient.publish(privTopic, JSON.stringify({ ...loc, sender: cfg.role }), { qos: 0, retain: true });
@@ -712,7 +697,6 @@
         }
         updateDistanceReadout();
 
-        // 키링과 BLE 연결 중이면 내 폰 실시간 GPS = 키링 실시간 위치! (5초 간격 브로드캐스트)
         if (bleConnected && Date.now() - lastPushMs > 5000) {
           lastPushMs = Date.now();
           const loc = {
@@ -728,7 +712,7 @@
           updateMapMarker(loc);
           broadcastKeychainLocation(loc);
         }
-      }, (err) => {
+      }, () => {
         showToast('GPS 위치 권한을 허용해 주세요!');
       }, { enableHighAccuracy: true, maximumAge: 3000, timeout: 10000 });
 
@@ -752,9 +736,6 @@
       window.open(url, '_blank');
     }
 
-    // =========================================================================
-    // 4. 🌤️ 날씨 & 🚌 버스 전송
-    // =========================================================================
     function syncWeatherToKeychain() {
       const city = (document.getElementById('weatherCityInput').value.trim() || '서울').replace(/,/g, ' ');
       cfg.city = city; localStorage.setItem('rp_city', city);
@@ -795,9 +776,6 @@
       showToast(`🚌 ${stop} 버스 정보 전송 완료!`);
     }
 
-    // =========================================================================
-    // 5. MQTT & Web Bluetooth 연결
-    // =========================================================================
     function updateRoleUI() {
       const btnA = document.getElementById('roleA'), btnB = document.getElementById('roleB');
       if (cfg.role === 'A') {
@@ -863,13 +841,12 @@
           try {
             const loc = JSON.parse(str);
             if (loc && typeof loc.lat === 'number' && typeof loc.lng === 'number') {
-              // 내 다른 폰(아이폰↔갤럭시)에서만 실시간 키링 위치 수신
               updateMapMarker(loc);
               addLog(`🔒 내 키링 위치 수신 (${loc.status}): ${loc.lat.toFixed(4)}, ${loc.lng.toFixed(4)}`);
             }
           } catch (_) {}
         } else if (topic === getMyInboxTopic()) {
-          handleIncomingCommand(str, '연인');
+          handleIncomingCommand(str);
         }
       });
       mqttClient.on('error', () => updateMqttUI(false, '연결 오류'));
@@ -878,7 +855,7 @@
 
     function disconnectMqtt() { if (mqttClient) { mqttClient.end(true); mqttClient = null; } updateMqttUI(false, '연결 해제됨'); }
     function publishToPartner(cmd) {
-      if (document.getElementById('chkSelfTest').checked) handleIncomingCommand(cmd, '테스트');
+      if (document.getElementById('chkSelfTest').checked) handleIncomingCommand(cmd);
       if (mqttClient && mqttConnected) mqttClient.publish(getPartnerTopic(), cmd, { qos: 0 });
     }
 
@@ -901,7 +878,6 @@
           bleDrawRxChar = null; bleDrawTxChar = null;
           clearInterval(weatherAutoTimer);
           updateBleUI(false, '연결 끊김');
-          // 🚨 분실 시점의 GPS 좌표를 즉시 분실 핀(LOST)으로 기록 & 다른 폰에도 전파!
           captureKeychainLocation('연결 끊김(분실 지점)', 'LOST');
           if (!intentionalBleDisconnect && document.getElementById('chkAntiLoss').checked) {
             triggerPhoneFinderAlarm('⚠️ 키링 연결이 끊어졌어요!', '방금 끊어진 위치가 실시간 지도에 저장되었습니다.');
@@ -920,7 +896,6 @@
           bleDrawTxChar.addEventListener('characteristicvaluechanged', (ev) => {
             const text = new TextDecoder().decode(ev.target.value).trim();
             if (text.startsWith('K:')) {
-              // 🐱 4단계 window_cat.h 키링 실시간 배터리/걸음수 텔레메트리!
               const parts = text.slice(2).split(',');
               keychainBat = parseInt(parts[0], 10);
               keychainSteps = parseInt(parts[1] || '0', 10);
@@ -970,9 +945,6 @@
       bleWriting = false;
     }
 
-    // =========================================================================
-    // 6. 그림판 & 수신 명령 처리
-    // =========================================================================
     function drawSegment(ctx, x0, y0, x1, y1, hexCol, r) {
       ctx.strokeStyle = '#' + hexCol; ctx.fillStyle = '#' + hexCol;
       ctx.lineWidth = r * 2; ctx.lineCap = 'round';
@@ -1062,9 +1034,6 @@
       flushStrokeBatch(); showToast('✨ 스탬프 전송!');
     }
 
-    // =========================================================================
-    // 7. 이벤트 바인딩
-    // =========================================================================
     document.querySelectorAll('.swatch-btn').forEach(btn => btn.addEventListener('click', () => {
       document.querySelectorAll('.swatch-btn').forEach(b => b.classList.remove('active'));
       btn.classList.add('active'); curColor = btn.dataset.color;
@@ -1127,7 +1096,6 @@
     document.getElementById('roleA').addEventListener('click', () => { cfg.role = 'A'; localStorage.setItem('rp_role', 'A'); updateRoleUI(); if (mqttConnected) connectMqtt(); });
     document.getElementById('roleB').addEventListener('click', () => { cfg.role = 'B'; localStorage.setItem('rp_role', 'B'); updateRoleUI(); if (mqttConnected) connectMqtt(); });
 
-    // 4개 탭 전환 (📍 위치/날씨 탭 열 때 지도 렌더링 자동 보정!)
     const tabs = [
       { btn: document.getElementById('tabSend'),    panel: document.getElementById('panelSend'),    cls: 'bg-gradient-to-r from-pink-500 to-rose-500 text-white shadow-md' },
       { btn: document.getElementById('tabReceive'), panel: document.getElementById('panelReceive'), cls: 'bg-gradient-to-r from-sky-500 to-indigo-500 text-white shadow-md' },
@@ -1146,7 +1114,6 @@
       }
     }));
 
-    // 모달
     const modal = document.getElementById('settingsModal');
     document.getElementById('btnOpenSettings').addEventListener('click', () => {
       document.getElementById('inputRoom').value = cfg.room;
