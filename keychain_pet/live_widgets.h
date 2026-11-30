@@ -1,7 +1,7 @@
 #pragma once
 // ============================================================
 // RoboPet 3단계 모듈: 실시간 날씨 · 출퇴근 버스 · 폰/이어폰/키링 찾기
-// 위치: keychain_pet/live_widgets.h
+// 위치: keychain_pet/live_widgets.h (수정 완료본)
 // ============================================================
 #include <BLEScan.h>
 #include <BLEAdvertisedDevice.h>
@@ -113,8 +113,8 @@ bool lwProcessBle(const char* cmd) {
         int c1 = bStr[i].indexOf(','), c2 = bStr[i].indexOf(',', c1 + 1);
         if (c1 > 0) {
           lwBuses[i].number    = bStr[i].substring(0, c1);
-          lwBuses[i].initMin   = max(0, (c2 > c1 ? bStr[i].substring(c1 + 1, c2) : bStr[i].substring(c1 + 1)).toInt());
-          lwBuses[i].stopsLeft = (c2 > c1) ? max(0, bStr[i].substring(c2 + 1).toInt()) : 0;
+          lwBuses[i].initMin   = (int)max(0L, (c2 > c1 ? bStr[i].substring(c1 + 1, c2) : bStr[i].substring(c1 + 1)).toInt());
+          lwBuses[i].stopsLeft = (c2 > c1) ? (int)max(0L, bStr[i].substring(c2 + 1).toInt()) : 0;
           lwBuses[i].valid     = (lwBuses[i].number.length() > 0);
         }
       }
