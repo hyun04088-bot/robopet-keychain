@@ -1,0 +1,42 @@
+name: Build RoboPet Keychain
+
+on:
+  push:
+    branches: [ main, master ]
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Install Arduino CLI
+        run: |
+          curl -fsSL https://raw.githubusercontent.com/arduino/arduino-cli/master/install.sh | sh
+          echo "$PWD/bin" >> $GITHUB_PATH
+
+      - name: Install ESP32 Core (3.3.13) & LovyanGFX
+        run: |
+          arduino-cli config init
+          arduino-cli config add board_manager.additional_urls https://espressif.github.io/arduino-esp32/package_esp32_index.json
+          arduino-cli core update-index
+          arduino-cli core install esp32:esp32@3.3.13
+          arduino-cli lib install "LovyanGFX"
+
+      - name: Compile Firmware (Waveshare ESP32-S3-Touch-LCD-1.69)
+        run: |
+          mkdir -p out release_files
+          arduino-cli compile \
+            --fqbn "esp32:esp32:esp32s3:PSRAM=opi,FlashSize=16M,PartitionScheme=app3M_fat9M_16MB,CDCOnBoot=cdc" \
+            --output-dir out \
+            keychain_pet
+          cp out/keychain_pet.ino.merged.bin release_files/1_USB_FIRST_FLASH_merged.bin
+          cp out/keychain_pet.ino.bin release_files/2_WIFI_OTA_UPDATE.bin
+
+      - name: Upload Firmware Files
+        uses: actions/upload-artifact@v4
+        with:
+          name: robopet-firmware
+          path: release_files/*.bin
