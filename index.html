@@ -4,7 +4,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-  <title>💌 RoboPet v2.2 커플 허브 · 나만 보는 위치 지도</title>
+  <title>💌 RoboPet 커플 허브</title>
   <script src="https://cdn.tailwindcss.com"></script>
   <script src="https://unpkg.com/mqtt/dist/mqtt.min.js"></script>
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
@@ -53,8 +53,8 @@
           💌
         </div>
         <div>
-          <h1 class="text-sm font-extrabold tracking-tight text-white leading-tight">RoboPet v2.2 허브</h1>
-          <p class="text-[11px] text-slate-400 leading-tight">그림판 · 커플톡 · 날씨/버스 · 나만 보는 위치 지도</p>
+          <h1 class="text-sm font-extrabold tracking-tight text-white leading-tight">RoboPet 커플 허브</h1>
+          <p class="text-[11px] text-slate-400 leading-tight">실시간 그림판 · 커플 톡톡 · 디데이 · 키링 찾기</p>
         </div>
       </div>
       <button id="btnOpenSettings" class="px-3 py-2 rounded-xl bg-slate-800/90 hover:bg-slate-700 border border-slate-700 text-xs font-semibold text-slate-200 transition active:scale-95">
@@ -71,7 +71,7 @@
         <div class="rounded-2xl bg-slate-950/80 border border-slate-800/90 px-3 py-2.5 flex items-center gap-2.5">
           <span id="mqttDot" class="w-2.5 h-2.5 rounded-full bg-slate-500 shrink-0"></span>
           <div class="min-w-0">
-            <div class="text-[10px] font-semibold uppercase tracking-wider text-slate-400">커플/위치 서버</div>
+            <div class="text-[10px] font-semibold uppercase tracking-wider text-slate-400">커플 서버</div>
             <div id="mqttStatusText" class="text-xs font-bold text-slate-200 truncate">대기 중</div>
           </div>
         </div>
@@ -104,7 +104,7 @@
       </div>
 
       <div id="iosHint" class="hidden rounded-2xl bg-amber-500/10 border border-amber-500/30 px-3 py-2 text-[11px] text-amber-200 leading-relaxed">
-        🍎 <b>아이폰 안내:</b> 사파리에서도 커플 그림판·<b>비공개 키링 위치 지도 보기</b>는 바로 됩니다! 내 키링과 직접 <b>BLE 연결</b>할 때는 무료 앱 <b>'Bluefy'</b> 브라우저에서 열어주세요.
+        🍎 <b>아이폰 안내:</b> 사파리에서도 커플 그림판·톡톡은 바로 됩니다! 내 키링과 직접 <b>BLE 연결</b>할 때는 무료 앱 <b>'Bluefy'</b> 브라우저에서 열어주세요.
       </div>
     </section>
 
@@ -121,7 +121,7 @@
         🕰️ 시계·디데이
       </button>
       <button id="tabLive" class="py-2 rounded-xl text-[11px] font-bold text-slate-400 hover:text-slate-200 transition relative">
-        📍 위치·날씨
+        📍 찾기·날씨
       </button>
     </nav>
 
@@ -247,15 +247,15 @@
       </div>
     </section>
 
-    <!-- TAB 4: 📍 나만 보는 비공개 위치 지도 · 🌤️ 날씨 · 🚌 버스 -->
+    <!-- TAB 4: 📍 내 키링 찾기 · 🌤️ 날씨 · 🚌 버스 -->
     <section id="panelLive" class="hidden space-y-4">
 
-      <!-- 1) 📍 나만 보는 비공개 키링 위치 지도 & 분실 추적 -->
+      <!-- 1) 📍 내 키링 찾기 & 분실 알림 -->
       <div class="rounded-3xl bg-slate-900/85 border border-rose-500/40 p-4 shadow-xl space-y-3">
         <div class="flex items-center justify-between gap-2">
           <div>
-            <h2 class="text-sm font-extrabold text-rose-300">🔒 나만 보는 키링 위치 지도</h2>
-            <p class="text-[10px] text-slate-400">연인에게 절대 비공개 · 기본 내 폰 내부에만 안전 저장</p>
+            <h2 class="text-sm font-extrabold text-rose-300">📍 내 키링 찾기 & 분실 알림</h2>
+            <p class="text-[10px] text-slate-400">내 폰과 연결이 끊어진 마지막 위치가 자동 기록됩니다</p>
           </div>
           <button id="btnToggleLiveTrack" class="px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-[11px] font-extrabold text-white shadow-md active:scale-95 shrink-0">
             📡 실시간 추적 시작
@@ -295,14 +295,14 @@
               <input type="checkbox" id="chkAntiLoss" class="rounded accent-rose-500" />
               <span>연결 끊김(분실) 시 경보</span>
             </label>
-            <span class="text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-300 border border-emerald-500/30">
-              🔒 연인 비공개
+            <span class="text-[10px] font-bold px-2 py-0.5 rounded-full bg-sky-500/15 text-sky-300 border border-sky-500/30">
+              📱 내 폰 전용 저장
             </span>
           </div>
           <div class="pt-1.5 border-t border-slate-800/90 space-y-1.5">
-            <div class="text-[10px] text-slate-400">📱 <b>내 다른 폰(아이폰↔갤럭시)에서도 위치 볼 때만</b> 개인 비밀키 입력:</div>
+            <div class="text-[10px] text-slate-400">📱 <b>내 다른 기기(태블릿·보조폰)에서도 내 키링 찾을 때</b> 동기화 코드:</div>
             <div class="flex gap-1.5">
-              <input id="privateLocKeyInput" type="text" maxlength="24" placeholder="비워두면 내 폰 1대에만 저장" class="flex-1 px-2.5 py-1.5 rounded-xl bg-slate-900 border border-slate-700 text-[11px] text-white" />
+              <input id="privateLocKeyInput" type="text" maxlength="24" placeholder="비워두면 현재 폰에만 저장" class="flex-1 px-2.5 py-1.5 rounded-xl bg-slate-900 border border-slate-700 text-[11px] text-white" />
               <button id="btnSavePrivateLocKey" class="px-3 py-1.5 rounded-xl bg-sky-600 hover:bg-sky-500 text-white text-[11px] font-bold shrink-0 active:scale-95">
                 적용
               </button>
@@ -396,17 +396,17 @@
   <div id="settingsModal" class="hidden fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-end sm:items-center justify-center p-4">
     <div class="w-full max-w-md rounded-3xl bg-slate-900 border border-slate-700 p-5 shadow-2xl space-y-4">
       <div class="flex items-center justify-between">
-        <h2 class="text-base font-extrabold text-white">⚙️ 커플 방 & 개인 위치 설정</h2>
+        <h2 class="text-base font-extrabold text-white">⚙️ 커플 방 & 기기 설정</h2>
         <button id="btnCloseSettings" class="w-8 h-8 rounded-full bg-slate-800 hover:bg-slate-700 text-slate-300 font-bold">✕</button>
       </div>
       <div class="space-y-3">
         <div>
-          <label class="block text-xs font-semibold text-slate-300 mb-1">💌 커플 비밀 방 코드 (그림판·톡톡·디데이 전용 / 위치 공유 안 됨!)</label>
+          <label class="block text-xs font-semibold text-slate-300 mb-1">💌 커플 방 코드 (두 사람이 똑같이 입력)</label>
           <input id="inputRoom" type="text" placeholder="예: minsu-jiyeon-0512" class="w-full px-3.5 py-2.5 rounded-xl bg-slate-950 border border-slate-700 text-sm text-white" />
         </div>
         <div>
-          <label class="block text-xs font-semibold text-emerald-300 mb-1">🔒 나만의 개인 위치 비밀키 (선택 — 내 다른 폰 연동용)</label>
-          <input id="inputPrivateLocKey" type="text" maxlength="24" placeholder="비워두면 내 폰 내부에만 100% 저장" class="w-full px-3.5 py-2.5 rounded-xl bg-slate-950 border border-slate-700 text-sm text-white" />
+          <label class="block text-xs font-semibold text-sky-300 mb-1">🔑 내 기기 전용 동기화 코드 (선택 — 내 다른 폰 연동용)</label>
+          <input id="inputPrivateLocKey" type="text" maxlength="24" placeholder="비워두면 현재 폰에만 저장" class="w-full px-3.5 py-2.5 rounded-xl bg-slate-950 border border-slate-700 text-sm text-white" />
         </div>
         <details class="rounded-2xl bg-slate-950/70 border border-slate-800 p-3">
           <summary class="text-xs font-semibold text-sky-300 cursor-pointer">🔒 고급: 전용 HiveMQ Cloud 서버 (선택)</summary>
@@ -671,7 +671,7 @@
         lastPhonePos = { lat: loc.lat, lng: loc.lng };
         updateMapMarker(loc);
         broadcastKeychainLocation(loc);
-        addLog(`📍 위치 갱신 (${reason}): ${loc.lat.toFixed(5)}, ${loc.lng.toFixed(5)}`);
+        addLog(`📍 위치 기록 (${reason}): ${loc.lat.toFixed(5)}, ${loc.lng.toFixed(5)}`);
       }, () => {}, { enableHighAccuracy: true, timeout: 8000 });
     }
 
@@ -830,7 +830,7 @@
         mqttClient.subscribe(topics, { qos: 0 }, (err) => {
           if (!err) {
             updateMqttUI(true, `연결됨 (${cfg.role})`);
-            showToast(privTopic ? '📡 커플 서버 + 개인 비공개 위치 연동!' : '📡 커플 서버 연결 완료! (위치 비공개)');
+            showToast('📡 커플 서버 연결 완료!');
           }
         });
       });
@@ -842,7 +842,7 @@
             const loc = JSON.parse(str);
             if (loc && typeof loc.lat === 'number' && typeof loc.lng === 'number') {
               updateMapMarker(loc);
-              addLog(`🔒 내 키링 위치 수신 (${loc.status}): ${loc.lat.toFixed(4)}, ${loc.lng.toFixed(4)}`);
+              addLog(`📍 내 키링 위치 수신 (${loc.status}): ${loc.lat.toFixed(4)}, ${loc.lng.toFixed(4)}`);
             }
           } catch (_) {}
         } else if (topic === getMyInboxTopic()) {
@@ -919,7 +919,7 @@
         startLiveGpsWatch();
         syncWeatherToKeychain();
         weatherAutoTimer = setInterval(() => syncWeatherToKeychain(), 900000);
-        showToast('🔗 키링 연결 + 실시간 위치 지도 & 날씨 동기화 시작!');
+        showToast('🔗 키링 연결 + 위치 기록 & 날씨 동기화 시작!');
       } catch (_) { updateBleUI(false, '미연결'); }
     }
 
@@ -1053,7 +1053,7 @@
       document.getElementById('privateLocKeyInput').value = cfg.privateKey;
       localStorage.setItem('rp_priv_loc_key', cfg.privateKey);
       if (mqttConnected) connectMqtt();
-      showToast(cfg.privateKey ? '🔒 개인 위치 비밀키가 적용되었습니다!' : '🔒 내 폰 1대 전용 저장으로 설정됨!');
+      showToast(cfg.privateKey ? '🔑 기기 동기화 코드가 적용되었습니다!' : '📱 현재 폰 전용 저장으로 설정됨!');
     });
 
     document.getElementById('btnRingKeychain').addEventListener('click', () => {
