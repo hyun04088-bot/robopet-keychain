@@ -1,6 +1,7 @@
+```cpp
 #pragma once
 // ============================================================
-// RoboPet 3단계 모듈: 날씨 · 버스 · 찾기 · 어플 원격제어(M:)
+// RoboPet 3단계 모듈: 날씨 · 버스 · 찾기 · 어플 원격제어(M: / M:AUTO)
 // 위치: keychain_pet/live_widgets.h
 // ============================================================
 #include <BLEScan.h>
@@ -54,6 +55,10 @@ static bool lwAlarmActive = false;
 static unsigned long lwLastAlarmBeepMs = 0;
 static String lwOwnerContact = "어플에서 연락처 등록";
 
+// 블루투스 자동 모드 전환 안내 배너
+static String lwAutoBannerText = "";
+static unsigned long lwAutoBannerUntilMs = 0;
+
 static bool lwTouching = false;
 static int lwStartX = 0, lwStartY = 0, lwLastX = 0, lwLastY = 0;
 
@@ -84,11 +89,11 @@ int lwGetRemainingBusMin(int idx) {
 bool lwProcessBle(const char* cmd) {
   if (!cmd || !cmd[0]) return false;
 
-  // 🎛️ 어플 원격 제어 명령 (M:COL,idx / M:SND,0|1 / M:APP,mode / M:BRT,val)
+  // 🎛️ 어플 원격 제어 & 블루투스 자동 전환 명령 (M:COL / M:SND / M:APP / M:BRT / M:AUTO)
   if (cmd[0] == 'M' && cmd[1] == ':') {
     String s(cmd + 2);
     if (s.startsWith("COL,")) {
-      eyeColorIdx = constrain(s.substring(4).toInt(), 0, 5);
+      eyeColorIdx = (uint8_t)constrain((int)s.substring(4).toInt(), 0, 5);
       prefs.putUChar("color", eyeColorIdx);
       markActivity();
       sfxClick();
@@ -97,8 +102,8 @@ bool lwProcessBle(const char* cmd) {
       prefs.putBool("sound", soundOn);
       if (soundOn) sfxClick();
     } else if (s.startsWith("APP,")) {
-      int m = s.substring(4).toInt();
-      if (m >= MODE_LAUNCHER && m <= MODE_FINDER) {
+      int m = (int)s.substring(4).toInt();
+      if (m >= MODE_LAUNCHER && m < MODE_WIFI_SETUP) {
         appMode = (AppMode)m;
         memoEditMode = false;
         shutterCounting = false;
@@ -106,8 +111,25 @@ bool lwProcessBle(const char* cmd) {
         applyCurrentBrightness();
         sfxSwipe();
       }
+    } else if (s.startsWith("AUTO,")) {
+      // M:AUTO,모드번호,안내문구 (예: M:AUTO,7,이어폰 연결 → 음악)
+      String body = s.substring(5);
+      int c1 = body.indexOf(',');
+      int m = (c1 > 0) ? (int)body.substring(0, c1).toInt() : (int)body.toInt();
+      String label = (c1 > 0 && c1 + 1 < (int)body.length()) ? body.substring(c1 + 1) : "블루투스 자동 전환";
+      label.trim();
+      if (m >= MODE_LAUNCHER && m < MODE_WIFI_SETUP) {
+        appMode = (AppMode)m;
+        memoEditMode = false;
+        shutterCounting = false;
+        lwAutoBannerText = label;
+        lwAutoBannerUntilMs = millis() + 3800UL;
+        markActivity();
+        applyCurrentBrightness();
+        sfxSwipe();
+      }
     } else if (s.startsWith("BRT,")) {
-      int b = constrain(s.substring(4).toInt(), 30, 255);
+      int b = constrain((int)s.substring(4).toInt(), 30, 255);
       screenAwake = true;
       isDimmed = false;
       tft.setBrightness(b);
@@ -121,8 +143,8 @@ bool lwProcessBle(const char* cmd) {
     if (c1 > 0 && c2 > c1 && c3 > c2) {
       lwTemp        = s.substring(0, c1).toFloat();
       lwFeels       = s.substring(c1 + 1, c2).toFloat();
-      lwRainProb    = constrain(s.substring(c2 + 1, c3).toInt(), 0, 100);
-      lwWeatherCode = (c4 > c3) ? s.substring(c3 + 1, c4).toInt() : s.substring(c3 + 1).toInt();
+      lwRainProb    = constrain((int)s.substring(c2 + 1, c3).toInt(), 0, 100);
+      lwWeatherCode = (c4 > c3) ? (int)s.substring(c3 + 1, c4).toInt() : (int)s.substring(c3 + 1).toInt();
       if (c4 > c3 && c4 + 1 < (int)s.length()) {
         lwCityName = s.substring(c4 + 1); lwCityName.trim(); prefs.putString("lw_city", lwCityName);
       }
@@ -454,7 +476,7 @@ void lwDrawBusScreen() {
   if (!lwBusReady || (!lwBuses[0].valid && !lwBuses[1].valid)) {
     canvas.setFont(&lgfx::fonts::efontKR_16); canvas.setTextColor(0xFACC15U); canvas.drawString("출퇴근 버스 알림", 120, 118);
     canvas.setFont(&lgfx::fonts::efontKR_12); canvas.setTextColor(0x94A3B8U);
-    canvas.drawString("RoboPet 어플 [날씨·버스]에서", 120, 148);
+    canvas.drawString("RoboPet 어플 [찾기·날씨]에서", 120, 148);
     canvas.drawString("버스 정보를 전송해 주세요!", 120, 168);
   } else {
     for (int i = 0; i < 2; i++) {
@@ -585,12 +607,25 @@ void lwDrawFinderScreen(uint32_t frame) {
 }
 
 void lwDrawAlarmOverlay() {
-  if (!lwAlarmActive) return;
-  bool flashRed = (((millis() / 180) % 2) == 0);
-  canvas.fillScreen(flashRed ? 0xDC2626U : 0xFFFFFFU);
-  canvas.setFont(&lgfx::fonts::efontKR_24); canvas.setTextDatum(MC_DATUM);
-  canvas.setTextColor(flashRed ? TFT_WHITE : 0xDC2626U); canvas.drawString("여기 있어요!!", 120, 96);
-  canvas.setFont(&lgfx::fonts::efontKR_16);
-  canvas.drawString(lwOwnerContact, 120, 148);
-  canvas.drawString("(화면을 터치하면 꺼짐)", 120, 210);
+  if (lwAlarmActive) {
+    bool flashRed = (((millis() / 180) % 2) == 0);
+    canvas.fillScreen(flashRed ? 0xDC2626U : 0xFFFFFFU);
+    canvas.setFont(&lgfx::fonts::efontKR_24); canvas.setTextDatum(MC_DATUM);
+    canvas.setTextColor(flashRed ? TFT_WHITE : 0xDC2626U); canvas.drawString("여기 있어요!!", 120, 96);
+    canvas.setFont(&lgfx::fonts::efontKR_16);
+    canvas.drawString(lwOwnerContact, 120, 148);
+    canvas.drawString("(화면을 터치하면 꺼짐)", 120, 210);
+    return;
+  }
+
+  // 블루투스 자동 전환 배너 (이어폰/차량 연결 시 3.8초 표시)
+  if (millis() < lwAutoBannerUntilMs && lwAutoBannerText.length() > 0) {
+    canvas.fillRoundRect(16, 34, 208, 30, 14, 0x0F172AU);
+    canvas.drawRoundRect(16, 34, 208, 30, 14, 0x38BDF8U);
+    canvas.setFont(&lgfx::fonts::efontKR_12);
+    canvas.setTextDatum(MC_DATUM);
+    canvas.setTextColor(0x7DD3FCU);
+    canvas.drawString(lwAutoBannerText, 120, 49);
+  }
 }
+```
