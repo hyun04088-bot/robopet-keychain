@@ -118,7 +118,7 @@ WebServer server(80);
 File uploadPhotoFile;
 
 // ============================================================
-// 3. 전체 18개 앱 목록 & 상태 변수
+// 3. 전체 20개 앱 목록 & 상태 변수
 // ============================================================
 const uint32_t EYE_COLORS[6] = {
   0x22E8FF, 0x4ADE80, 0xFB7185, 0xFACC15, 0xC084FC, 0xF8FAFC
@@ -149,6 +149,8 @@ enum AppMode {
   MODE_BUS,
   MODE_FINDER,
   MODE_TODO,
+  MODE_AQUARIUM,
+  MODE_NAV,
   MODE_WIFI_SETUP
 };
 enum Mood { MOOD_NORMAL = 0, MOOD_HAPPY, MOOD_DIZZY, MOOD_SURPRISED, MOOD_GRUMPY };
@@ -160,8 +162,8 @@ struct AppItem {
   uint8_t iconId;
 };
 
-static const int TOTAL_LAUNCHER_APPS = 18;
-static const int LAUNCHER_PAGES = 3;
+static const int TOTAL_LAUNCHER_APPS = 20;
+static const int LAUNCHER_PAGES = 4;
 
 static const AppItem LAUNCHER_APPS[TOTAL_LAUNCHER_APPS] = {
   // Page 1 (캐릭터 & 커플 메인)
@@ -178,12 +180,15 @@ static const AppItem LAUNCHER_APPS[TOTAL_LAUNCHER_APPS] = {
   { MODE_STEP,       "만보기",     0x4ADE80, 8 },
   { MODE_GAME,       "미니오락실", 0xC084FC, 9 },
   { MODE_CALC,       "계산기",     0x60A5FA, 10 },
-  // Page 3 (실시간 위젯 & 할일 & 찾기 & 설정)
+  // Page 3 (실시간 위젯 & 할일 & 아쿠아리움)
   { MODE_FLASH,      "후레쉬",     0xFDE047, 11 },
   { MODE_WEATHER,    "날씨/온도",  0x38BDF8, 12 },
   { MODE_BUS,        "버스 알림",  0x4ADE80, 13 },
   { MODE_FINDER,     "폰·이어폰",  0xFB7185, 14 },
   { MODE_TODO,       "할일체크",   0x34D399, 17 },
+  { MODE_AQUARIUM,   "아쿠아리움", 0x22D3EE, 18 },
+  // Page 4 (나침반 길찾기 & 설정)
+  { MODE_NAV,        "나침반내비", 0x22C55E, 19 },
   { MODE_WIFI_SETUP, "Wi-Fi설정",  0x94A3B8, 15 }
 };
 
@@ -864,6 +869,7 @@ void drawStatusBar(bool showBackBtn);
 #include "window_cat.h"
 #include "robot_styles.h"
 #include "smart_companion.h"
+#include "nav_aquarium.h"
 
 // ============================================================
 // 10. BLE 수신 명령 처리
@@ -893,6 +899,7 @@ void processBleIncoming() {
 
     if (lwProcessBle(cmd)) continue;
     if (scProcessBle(cmd)) continue;
+    if (naProcessBle(cmd)) continue;
 
     if (cmd[0] == 'C') {
       drawBuf.fillScreen(TFT_BLACK); hasDrawing = false; memoEditMode = false;
@@ -918,9 +925,9 @@ void processBleIncoming() {
       String s(cmd + 2);
       int c1 = s.indexOf(','), c2 = s.indexOf(',', c1 + 1), c3 = s.indexOf(',', c2 + 1);
       if (c1 > 0 && c2 > c1) {
-        ddayYear = constrain(s.substring(0, c1).toInt(), 1990, 2099);
-        ddayMonth = constrain(s.substring(c1 + 1, c2).toInt(), 1, 12);
-        ddayDay = constrain((c3 > c2 ? s.substring(c2 + 1, c3) : s.substring(c2 + 1)).toInt(), 1, 31);
+        ddayYear = constrain((int)s.substring(0, c1).toInt(), 1990, 2099);
+        ddayMonth = constrain((int)s.substring(c1 + 1, c2).toInt(), 1, 12);
+        ddayDay = constrain((int)(c3 > c2 ? s.substring(c2 + 1, c3) : s.substring(c2 + 1)).toInt(), 1, 31);
         if (c3 > c2 && c3 + 1 < (int)s.length()) { ddayLabel = s.substring(c3 + 1); ddayLabel.trim(); }
         prefs.putInt("dd_y", ddayYear); prefs.putInt("dd_m", ddayMonth);
         prefs.putInt("dd_d", ddayDay); prefs.putString("dd_lbl", ddayLabel);
@@ -934,7 +941,7 @@ void processBleIncoming() {
       int p1 = s.indexOf(','), p2 = s.indexOf(',', p1 + 1);
       if (p1 > 0 && p2 > p1) {
         uint32_t col = (uint32_t)strtoul(s.substring(0, p1).c_str(), nullptr, 16);
-        int r = constrain(s.substring(p1 + 1, p2).toInt(), 1, 12);
+        int r = constrain((int)s.substring(p1 + 1, p2).toInt(), 1, 12);
         String segs = s.substring(p2 + 1);
         int pos = 0;
         while (pos < (int)segs.length()) {
@@ -943,10 +950,10 @@ void processBleIncoming() {
           String seg = segs.substring(pos, semi); pos = semi + 1;
           int c1 = seg.indexOf(','), c2 = seg.indexOf(',', c1 + 1), c3 = seg.indexOf(',', c2 + 1);
           if (c1 > 0 && c2 > c1 && c3 > c2) {
-            drawBrushLine(constrain(seg.substring(0, c1).toInt(), 0, 239),
-                          constrain(seg.substring(c1 + 1, c2).toInt(), 0, 279),
-                          constrain(seg.substring(c2 + 1, c3).toInt(), 0, 239),
-                          constrain(seg.substring(c3 + 1).toInt(), 0, 279), r, col);
+            drawBrushLine(constrain((int)seg.substring(0, c1).toInt(), 0, 239),
+                          constrain((int)seg.substring(c1 + 1, c2).toInt(), 0, 279),
+                          constrain((int)seg.substring(c2 + 1, c3).toInt(), 0, 239),
+                          constrain((int)seg.substring(c3 + 1).toInt(), 0, 279), r, col);
           }
         }
         hasDrawing = true; memoEditMode = false; appMode = MODE_MEMO; markActivity();
@@ -1194,7 +1201,7 @@ void enterWifiSetupMode() {
   });
   server.on("/upload_photo", HTTP_POST, []() {
     scanPhotos();
-    int slot = constrain(server.arg("slot").toInt(), 0, MAX_PHOTOS - 1);
+    int slot = constrain((int)server.arg("slot").toInt(), 0, MAX_PHOTOS - 1);
     if (loadPhotoSlot(slot)) {
       wifiLiveDrawActive = true;
       photoBuf.pushSprite(0, 0);
@@ -1205,7 +1212,7 @@ void enterWifiSetupMode() {
     }
   }, []() {
     HTTPUpload& up = server.upload();
-    int slot = constrain(server.arg("slot").toInt(), 0, MAX_PHOTOS - 1);
+    int slot = constrain((int)server.arg("slot").toInt(), 0, MAX_PHOTOS - 1);
     char path[24];
     snprintf(path, sizeof(path), "/photo_%d.raw", slot);
     if (up.status == UPLOAD_FILE_START) {
@@ -1217,7 +1224,7 @@ void enterWifiSetupMode() {
     }
   });
   server.on("/del_photo", HTTP_POST, []() {
-    int slot = constrain(server.arg("slot").toInt(), 0, MAX_PHOTOS - 1);
+    int slot = constrain((int)server.arg("slot").toInt(), 0, MAX_PHOTOS - 1);
     char path[24];
     snprintf(path, sizeof(path), "/photo_%d.raw", slot);
     if (fsReady && FFat.exists(path)) FFat.remove(path);
@@ -1227,7 +1234,7 @@ void enterWifiSetupMode() {
   });
   server.on("/draw", HTTP_POST, []() {
     uint32_t col = (uint32_t)strtoul(server.arg("c").c_str(), nullptr, 16);
-    int r = constrain(server.arg("r").toInt(), 1, 12);
+    int r = constrain((int)server.arg("r").toInt(), 1, 12);
     String segs = server.arg("s");
     int pos = 0;
     while (pos < (int)segs.length()) {
@@ -1236,10 +1243,10 @@ void enterWifiSetupMode() {
       String seg = segs.substring(pos, semi); pos = semi + 1;
       int c1 = seg.indexOf(','), c2 = seg.indexOf(',', c1 + 1), c3 = seg.indexOf(',', c2 + 1);
       if (c1 > 0 && c2 > c1 && c3 > c2) {
-        drawBrushLine(constrain(seg.substring(0, c1).toInt(), 0, 239),
-                      constrain(seg.substring(c1 + 1, c2).toInt(), 0, 279),
-                      constrain(seg.substring(c2 + 1, c3).toInt(), 0, 239),
-                      constrain(seg.substring(c3 + 1).toInt(), 0, 279), r, col);
+        drawBrushLine(constrain((int)seg.substring(0, c1).toInt(), 0, 239),
+                      constrain((int)seg.substring(c1 + 1, c2).toInt(), 0, 279),
+                      constrain((int)seg.substring(c2 + 1, c3).toInt(), 0, 239),
+                      constrain((int)seg.substring(c3 + 1).toInt(), 0, 279), r, col);
       }
     }
     hasDrawing = true; wifiLiveDrawActive = true;
@@ -1255,7 +1262,7 @@ void enterWifiSetupMode() {
     server.send(200, "text/plain", ok ? "saved" : "err");
   });
   server.on("/save", HTTP_POST, []() {
-    if (server.hasArg("color")) eyeColorIdx = constrain(server.arg("color").toInt(), 0, 5);
+    if (server.hasArg("color")) eyeColorIdx = (uint8_t)constrain((int)server.arg("color").toInt(), 0, 5);
     if (server.hasArg("sound")) soundOn = (server.arg("sound") == "1");
     if (server.hasArg("dday")) {
       int y=0, m=0, d=0;
@@ -1294,7 +1301,7 @@ void enterWifiSetupMode() {
 }
 
 // ============================================================
-// 12. 터치 제스처 (앱 서랍 + 18개 앱) & 측면 PWR 버튼
+// 12. 터치 제스처 (앱 서랍 + 20개 앱) & 측면 PWR 버튼
 // ============================================================
 bool touching = false;
 int startX = 0, startY = 0, lastX = 0, lastY = 0;
@@ -1309,6 +1316,7 @@ void openApp(AppMode m) {
   if (m == MODE_FLASH) flashHintUntilMs = millis() + 2800;
   if (m == MODE_PHOTO) photoHudUntilMs = millis() + 3000;
   if (m == MODE_GAME)  mgOpenHub();
+  if (m == MODE_NAV)   sendBleDrawMsg("REQ:V");
   applyCurrentBrightness();
   sfxClick();
 }
@@ -1342,6 +1350,10 @@ void handleTouch() {
   if (appMode == MODE_CAT)   { wcHandleTouch(nowTouch, tx, ty); return; }
   if (appMode == MODE_CLOCK) { scHandleClockTouch(nowTouch, tx, ty); return; }
   if (appMode == MODE_TODO)  { scHandleTodoTouch(nowTouch, tx, ty); return; }
+  if (appMode == MODE_AQUARIUM || appMode == MODE_NAV) {
+    naHandleTouch(nowTouch, tx, ty);
+    return;
+  }
   if (appMode == MODE_WEATHER || appMode == MODE_BUS || appMode == MODE_FINDER) {
     lwHandleTouch(nowTouch, tx, ty);
     return;
@@ -1395,7 +1407,7 @@ void handleTouch() {
     int totalDx = lastX - startX, totalDy = lastY - startY;
     bool isTap = (hypotf(totalDx, totalDy) < 24 && !rubDone);
 
-    // 0) 앱 서랍 (Launcher, 3페이지 18개 앱)
+    // 0) 앱 서랍 (Launcher, 4페이지 20개 앱)
     if (appMode == MODE_LAUNCHER) {
       if (abs(totalDx) > 50 && abs(totalDx) > abs(totalDy)) {
         launcherPage = (launcherPage + (totalDx < 0 ? 1 : LAUNCHER_PAGES - 1)) % LAUNCHER_PAGES;
@@ -1600,7 +1612,7 @@ void handlePowerButton() {
 }
 
 // ============================================================
-// 13. 화면 렌더링 (앱 서랍 + 18개 앱 + 오버레이)
+// 13. 화면 렌더링 (앱 서랍 + 20개 앱 + 오버레이)
 // ============================================================
 void drawStatusBar(bool showBackBtn) {
   if (showBackBtn) {
@@ -1698,6 +1710,10 @@ void drawAppIcon(int cx, int cy, uint8_t id, uint32_t col) {
     case 17:
       scDrawTodoIcon(cx, cy, col);
       break;
+    case 18:
+    case 19:
+      naDrawAppIcon(cx, cy, id, col);
+      break;
     default:
       lwDrawExtraIcon(cx, cy, id, col);
       break;
@@ -1727,7 +1743,7 @@ void drawLauncherScreen() {
   }
 
   for (int p = 0; p < LAUNCHER_PAGES; p++) {
-    canvas.fillCircle(104 + p * 16, 266, launcherPage == p ? 4 : 2, launcherPage == p ? 0x38BDF8U : 0x475569U);
+    canvas.fillCircle(96 + p * 16, 266, launcherPage == p ? 4 : 2, launcherPage == p ? 0x38BDF8U : 0x475569U);
   }
 }
 
@@ -2013,6 +2029,7 @@ void setup() {
   wcInit();
   rsInit();
   scInit();
+  naInit();
 
   tft.init(); tft.setRotation(0); tft.setBrightness(BRIGHT_ACTIVE);
   canvas.setPsram(true);   canvas.setColorDepth(16);   canvas.createSprite(240, 280);
@@ -2055,6 +2072,7 @@ void loop() {
   lwUpdate();
   wcUpdate();
   scUpdate();
+  naUpdate();
 
   if (appMode == MODE_PHOTO && photoSlideshow && photoCount > 1 && millis() - lastSlideMs > 5000) {
     lastSlideMs = millis();
@@ -2062,7 +2080,8 @@ void loop() {
   }
 
   if (screenAwake && !isDimmed && !memoEditMode && !shutterCounting &&
-      appMode != MODE_FLASH && !mgIsActivePlay() && !lwIsBlockingDim() && !scIsBlockingDim() &&
+      appMode != MODE_FLASH && !mgIsActivePlay() && !lwIsBlockingDim() &&
+      !scIsBlockingDim() && !naIsBlockingDim() &&
       (millis() - lastActivityMs > DIM_TIMEOUT_MS)) {
     isDimmed = true;
     applyCurrentBrightness();
@@ -2111,6 +2130,8 @@ void loop() {
     case MODE_BUS:        lwDrawBusScreen(); break;
     case MODE_FINDER:     lwDrawFinderScreen(frame); break;
     case MODE_TODO:       scDrawTodoScreen(); break;
+    case MODE_AQUARIUM:   naDrawAquariumScreen(frame); break;
+    case MODE_NAV:        naDrawNavScreen(frame); break;
     default: break;
   }
   drawCouplePopupOverlay();
