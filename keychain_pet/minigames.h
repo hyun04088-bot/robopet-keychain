@@ -21,14 +21,12 @@ enum MgSubApp {
 };
 
 MgSubApp mgSub = MG_HUB;
-static int mgHubPage = 0; // 0: 1~6번 게임, 1: 7~10번 게임
+static int mgHubPage = 0;
 
 static bool mgTouching = false;
 static int mgStartX = 0, mgStartY = 0, mgLastX = 0, mgLastY = 0;
 
-// ------------------------------------------------------------
 // 1) 플래피 로보
-// ------------------------------------------------------------
 static int mgFlapState = 0;
 static float mgBirdY = 128.0f, mgBirdVy = 0.0f;
 static float mgPipeX[2] = { 250.0f, 385.0f };
@@ -38,9 +36,7 @@ static int mgFlapScore = 0;
 static bool mgFlapNewBest = false;
 static unsigned long mgFlapOverMs = 0;
 
-// ------------------------------------------------------------
 // 2) 기울기 구슬 미로
-// ------------------------------------------------------------
 static const uint8_t MG_MAZE_MAPS[3][10][10] = {
   {
     {1,1,1,1,1,1,1,1,1,1},
@@ -84,25 +80,19 @@ static float mgBallX = 30.0f, mgBallY = 30.0f, mgBallVx = 0.0f, mgBallVy = 0.0f;
 static uint8_t mgMazeAxisMode = 0;
 static unsigned long mgMazeClearUntilMs = 0;
 
-// ------------------------------------------------------------
 // 3) 2048 퍼즐
-// ------------------------------------------------------------
 static uint16_t mg2048[4][4];
 static int mg2048Score = 0, mg2048Best = 0;
 static bool mg2048Over = false;
 
-// ------------------------------------------------------------
 // 4) 벽돌 깨기
-// ------------------------------------------------------------
 static uint8_t mgBricks[5][6];
 static float mgPaddleX = 120.0f;
 static float mgBrikBallX = 120.0f, mgBrikBallY = 210.0f, mgBrikVx = 2.6f, mgBrikVy = -3.1f;
 static int mgBrickScore = 0, mgBrickBest = 0, mgBrickLives = 3, mgBrickStage = 1;
 static int mgBrickState = 0;
 
-// ------------------------------------------------------------
 // 5) 만보기 연동 다마고치
-// ------------------------------------------------------------
 static uint32_t mgTamaCoins = 100;
 static uint32_t mgTamaLastSteps = 0;
 static int mgTamaHunger = 80, mgTamaHappy = 85, mgTamaExp = 0, mgTamaLevel = 1;
@@ -116,60 +106,47 @@ static unsigned long mgTamaLastDecayMs = 0;
 static String mgTamaToast = "";
 static unsigned long mgTamaToastUntilMs = 0;
 
-// ------------------------------------------------------------
 // 6) 무한 뽁뽁이
-// ------------------------------------------------------------
 static bool mgPopped[20];
 static int mgPopLeft = 20;
 static uint32_t mgPopTotal = 0;
 static unsigned long mgPopRefillAtMs = 0;
 
-// ------------------------------------------------------------
-// 7) 로보 러너 (크롬 공룡 스타일 가로 스크롤 점프/숙이기)
-// ------------------------------------------------------------
-static int mgRunState = 0; // 0:READY, 1:PLAY, 2:OVER
+// 7) 로보 러너
+static int mgRunState = 0;
 static float mgRunY = 216.0f, mgRunVy = 0.0f;
 static bool mgRunDuck = false;
 static float mgObsX[2] = { 260.0f, 410.0f };
-static uint8_t mgObsType[2] = { 0, 1 }; // 0:선인장, 1:공중 드론
+static uint8_t mgObsType[2] = { 0, 1 };
 static int mgRunScore = 0, mgRunBest = 0;
 static unsigned long mgRunOverMs = 0;
 
-// ------------------------------------------------------------
-// 8) 기울기 우주 슈팅 (갤러그 스타일)
-// ------------------------------------------------------------
+// 8) 기울기 우주 슈팅
 struct MgBullet { float x, y; bool active; };
 struct MgEnemy  { float x, y, vx; uint8_t hp; bool active; };
-static int mgShtState = 0; // 0:READY, 1:PLAY, 2:OVER
+static int mgShtState = 0;
 static float mgShipX = 120.0f;
 static MgBullet mgBullets[8];
 static MgEnemy  mgEnemies[6];
 static int mgShtScore = 0, mgShtBest = 0, mgShtLives = 3;
 static unsigned long mgShtLastFireMs = 0, mgShtSpawnMs = 0, mgShtOverMs = 0;
 
-// ------------------------------------------------------------
 // 9) 만보기 코인 3릴 네온 슬롯머신
-// ------------------------------------------------------------
-static uint8_t mgSlotReel[3] = { 4, 4, 4 }; // 0:체리, 1:레몬, 2:벨, 3:다이아, 4:777
+static uint8_t mgSlotReel[3] = { 4, 4, 4 };
 static bool mgSlotSpinning = false;
 static unsigned long mgSlotStopMs[3] = { 0, 0, 0 };
 static String mgSlotMsg = "5C 베팅! 당겨보세요";
 static uint32_t mgSlotMsgCol = 0xFACC15U;
 
-// ------------------------------------------------------------
 // 10) 다면체 주사위(D4~D20) & 4인 점수판
-// ------------------------------------------------------------
-static uint8_t mgDiceTab = 0; // 0:다면체 주사위, 1:4인 점수판
+static uint8_t mgDiceTab = 0;
 static const uint8_t MG_DICE_SIDES[6] = { 4, 6, 8, 10, 12, 20 };
-static uint8_t mgDiceTypeIdx = 1; // 기본 D6
+static uint8_t mgDiceTypeIdx = 1;
 static int mgDiceVal = 6;
 static int mgDiceRollFrames = 0;
 static unsigned long mgDiceLastShakeMs = 0;
 static int mgPartyScores[4] = { 0, 0, 0, 0 };
 
-// ============================================================
-// 공통 유틸 & 초기화
-// ============================================================
 bool mgIsActivePlay() {
   if (appMode != MODE_GAME) return false;
   if (mgSub == MG_FLAPPY && mgFlapState == 1) return true;
@@ -345,7 +322,6 @@ void mgTryPopAt(int tx, int ty) {
   }
 }
 
-// 7) 로보 러너 초기화
 void mgRunnerReset(bool startNow) {
   mgRunY = 216.0f; mgRunVy = 0.0f; mgRunDuck = false;
   mgObsX[0] = 260.0f; mgObsX[1] = 415.0f;
@@ -355,7 +331,6 @@ void mgRunnerReset(bool startNow) {
   if (startNow) sfxJump();
 }
 
-// 8) 우주 슈팅 초기화 & 발사
 void mgShooterFire() {
   if (millis() - mgShtLastFireMs < 180UL) return;
   for (int i = 0; i < 8; i++) {
@@ -378,7 +353,6 @@ void mgShooterReset(bool startNow) {
   if (startNow) mgShooterFire();
 }
 
-// 10) 주사위 굴리기 트리거
 void mgRollDice() {
   mgDiceRollFrames = 14;
   sfxPoke();
@@ -408,9 +382,6 @@ void mgOpenHub() {
   mgSub = MG_HUB; mgTouching = false; mgTamaSyncSteps();
 }
 
-// ============================================================
-// 업데이트 루프 (10종 미니게임 물리 엔진)
-// ============================================================
 void mgUpdate() {
   if (appMode != MODE_GAME) return;
 
@@ -421,7 +392,6 @@ void mgUpdate() {
     mgSaveTama();
   }
 
-  // 1) 플래피 로보
   if (mgSub == MG_FLAPPY && mgFlapState == 1) {
     mgBirdVy = min(mgBirdVy + 0.44f, 7.5f);
     mgBirdY += mgBirdVy;
@@ -447,7 +417,6 @@ void mgUpdate() {
     }
   }
 
-  // 2) 구슬 미로
   if (mgSub == MG_MAZE) {
     if (mgMazeClearUntilMs > 0) {
       if (millis() >= mgMazeClearUntilMs) {
@@ -488,7 +457,6 @@ void mgUpdate() {
     else if (tile == 3) { sfxHappy(); mgTamaCoins += 10; mgSaveTama(); mgMazeClearUntilMs = millis() + 1400; }
   }
 
-  // 4) 벽돌 깨기
   if (mgSub == MG_BRICK && mgBrickState == 1) {
     mgBrikBallX += mgBrikVx; mgBrikBallY += mgBrikVy;
     if (mgBrikBallX < 14) { mgBrikBallX = 14; mgBrikVx = fabsf(mgBrikVx); sfxClick(); }
@@ -530,12 +498,10 @@ void mgUpdate() {
     }
   }
 
-  // 6) 뽁뽁이 리필
   if (mgSub == MG_POPIT && mgPopRefillAtMs > 0 && millis() >= mgPopRefillAtMs) {
     mgPopResetSheet(); sfxSwipe();
   }
 
-  // 7) 로보 러너 물리
   if (mgSub == MG_RUNNER && mgRunState == 1) {
     mgRunScore++;
     if (mgRunScore % 100 == 0) sfxScore();
@@ -567,11 +533,9 @@ void mgUpdate() {
     }
   }
 
-  // 8) 기울기 우주 슈팅 물리
   if (mgSub == MG_SHOOTER && mgShtState == 1) {
-    // 6축 센서 좌우 기울기로 우주선 조종
     mgShipX = constrain(mgShipX - imuAx * 8.5f, 24.0f, 216.0f);
-    if (mgTouching) mgShooterFire(); // 누르고 있으면 자동 연사
+    if (mgTouching) mgShooterFire();
 
     for (int i = 0; i < 8; i++) {
       if (!mgBullets[i].active) continue;
@@ -602,7 +566,6 @@ void mgUpdate() {
       mgEnemies[e].x += mgEnemies[e].vx;
       if (mgEnemies[e].x < 24.0f || mgEnemies[e].x > 216.0f) mgEnemies[e].vx = -mgEnemies[e].vx;
 
-      // 레이저 피격 판정
       for (int b = 0; b < 8; b++) {
         if (!mgBullets[b].active) continue;
         if (fabsf(mgBullets[b].x - mgEnemies[e].x) < 14.0f && fabsf(mgBullets[b].y - mgEnemies[e].y) < 14.0f) {
@@ -621,7 +584,6 @@ void mgUpdate() {
       }
 
       if (!mgEnemies[e].active) continue;
-      // 우주선 충돌 또는 바닥 돌파
       bool hitShip = (fabsf(mgEnemies[e].x - mgShipX) < 18.0f && mgEnemies[e].y > 224.0f);
       if (hitShip || mgEnemies[e].y > 264.0f) {
         mgEnemies[e].active = false;
@@ -635,7 +597,6 @@ void mgUpdate() {
     }
   }
 
-  // 9) 3릴 슬롯머신 회전 & 순차 정지
   if (mgSub == MG_SLOT && mgSlotSpinning) {
     bool anySpinning = false;
     for (int i = 0; i < 3; i++) {
@@ -672,7 +633,6 @@ void mgUpdate() {
     }
   }
 
-  // 10) 다면체 주사위 애니메이션 & 흔들기 감지
   if (mgSub == MG_DICE) {
     if (mgDiceRollFrames > 0) {
       mgDiceRollFrames--;
@@ -687,9 +647,6 @@ void mgUpdate() {
   }
 }
 
-// ============================================================
-// 터치 처리 (2페이지 게임 허브 + 10종 게임)
-// ============================================================
 void mgHandleTouch(bool nowTouch, int tx, int ty) {
   if (mgSub == MG_BRICK && mgBrickState == 1 && nowTouch) mgPaddleX = constrain((float)tx, 36.0f, 204.0f);
   if (mgSub == MG_POPIT && nowTouch && ty >= 44 && ty <= 240) mgTryPopAt(tx, ty);
@@ -708,13 +665,11 @@ void mgHandleTouch(bool nowTouch, int tx, int ty) {
     int dx = mgLastX - mgStartX, dy = mgLastY - mgStartY;
     bool isTap = (hypotf(dx, dy) < 24);
 
-    // 좌상단 뒤로가기 (<메뉴 또는 <허브)
     if (isTap && mgLastX < 76 && mgLastY < 34) {
       if (mgSub == MG_HUB) { appMode = MODE_LAUNCHER; sfxSwipe(); return; }
       else if (!mgIsActivePlay() || mgSub == MG_MAZE) { mgSub = MG_HUB; sfxSwipe(); return; }
     }
 
-    // 10-in-1 게임 허브 (2페이지 스와이프 + 카드 선택)
     if (mgSub == MG_HUB) {
       if (!isTap && abs(dx) > 45 && abs(dx) > abs(dy)) {
         mgHubPage = 1 - mgHubPage;
@@ -814,14 +769,12 @@ void mgHandleTouch(bool nowTouch, int tx, int ty) {
         }
       }
     } else if (mgSub == MG_DICE && isTap) {
-      // 상단 2단 탭 (y: 34 ~ 64)
-      if (scLastY >= 34 && mgLastY <= 64) {
+      if (mgLastY >= 34 && mgLastY <= 64) {
         mgDiceTab = (mgLastX < 120) ? 0 : 1;
         sfxClick();
         return;
       }
       if (mgDiceTab == 0) {
-        // 주사위 종류 6개 (y: 70 ~ 100)
         if (mgLastY >= 68 && mgLastY <= 104) {
           mgDiceTypeIdx = (uint8_t)constrain((mgLastX - 12) / 36, 0, 5);
           mgDiceVal = MG_DICE_SIDES[mgDiceTypeIdx];
@@ -830,7 +783,6 @@ void mgHandleTouch(bool nowTouch, int tx, int ty) {
           mgRollDice();
         }
       } else {
-        // 4인 점수판 (P1~P4 카드 터치: +1점 / 하단 초기화)
         if (mgLastY >= 72 && mgLastY <= 220) {
           int col = (mgLastX >= 120) ? 1 : 0;
           int row = (mgLastY >= 146) ? 1 : 0;
@@ -846,9 +798,6 @@ void mgHandleTouch(bool nowTouch, int tx, int ty) {
   }
 }
 
-// ============================================================
-// 화면 렌더링 (2페이지 허브 + 10종 게임)
-// ============================================================
 void mgDrawBackChip(const char* label) {
   canvas.fillRoundRect(22, 7, 50, 20, 10, 0x1E293BU);
   canvas.setFont(&lgfx::fonts::efontKR_12); canvas.setTextDatum(MC_DATUM);
@@ -885,7 +834,6 @@ void mgDrawHub() {
     canvas.drawString(subs[idx], bx + 49, by + 48);
   }
 
-  // 하단 2페이지 점 표시
   canvas.fillCircle(112, 266, mgHubPage == 0 ? 4 : 2, mgHubPage == 0 ? 0x38BDF8U : 0x475569U);
   canvas.fillCircle(128, 266, mgHubPage == 1 ? 4 : 2, mgHubPage == 1 ? 0x38BDF8U : 0x475569U);
 }
@@ -1114,18 +1062,13 @@ void mgDrawPopIt() {
   canvas.drawString(mgPopLeft == 0 ? "리필 중..." : "새 시트 펼치기", 120, 258);
 }
 
-// ------------------------------------------------------------
-// 7) 로보 러너 렌더링
-// ------------------------------------------------------------
 void mgDrawRunner(uint32_t frame) {
   uint32_t col = EYE_COLORS[eyeColorIdx];
   canvas.fillScreen(0x070B14U);
 
-  // 바닥 지평선
   canvas.fillRect(0, 216, 240, 64, 0x111827U);
   canvas.drawFastHLine(0, 216, 240, col);
 
-  // 로보 캐릭터 (서기 vs 납작 숙이기)
   int py = (int)mgRunY;
   if (mgRunDuck && mgRunY >= 215.0f) {
     canvas.fillRoundRect(42, py - 14, 30, 14, 5, 0x1E293BU);
@@ -1143,7 +1086,6 @@ void mgDrawRunner(uint32_t frame) {
     }
   }
 
-  // 장애물 (0: 선인장, 1: 공중 드론)
   for (int i = 0; i < 2; i++) {
     int ox = (int)mgObsX[i];
     if (mgObsType[i] == 0) {
@@ -1185,28 +1127,22 @@ void mgDrawRunner(uint32_t frame) {
   }
 }
 
-// ------------------------------------------------------------
-// 8) 기울기 우주 슈팅 렌더링
-// ------------------------------------------------------------
 void mgDrawShooter(uint32_t frame) {
   uint32_t col = EYE_COLORS[eyeColorIdx];
   canvas.fillScreen(0x040712U);
 
-  // 배경 별빛 스크롤
   for (int i = 0; i < 10; i++) {
     int sx = (i * 37 + 19) % 240;
     int sy = (frame * 2 + i * 31) % 280;
     canvas.fillRect(sx, sy, 2, 2, 0x334155U);
   }
 
-  // 레이저 총알
   for (int i = 0; i < 8; i++) {
     if (mgBullets[i].active) {
       canvas.fillRoundRect((int)mgBullets[i].x - 2, (int)mgBullets[i].y - 6, 4, 12, 2, 0xFACC15U);
     }
   }
 
-  // 적 운석 & UFO
   for (int i = 0; i < 6; i++) {
     if (!mgEnemies[i].active) continue;
     int ex = (int)mgEnemies[i].x, ey = (int)mgEnemies[i].y;
@@ -1219,7 +1155,6 @@ void mgDrawShooter(uint32_t frame) {
     }
   }
 
-  // 플레이어 네온 우주선
   int sx = (int)mgShipX;
   canvas.fillTriangle(sx, 224, sx - 16, 250, sx + 16, 250, col);
   canvas.fillTriangle(sx, 232, sx - 6, 248, sx + 6, 248, TFT_WHITE);
@@ -1252,26 +1187,23 @@ void mgDrawShooter(uint32_t frame) {
   }
 }
 
-// ------------------------------------------------------------
-// 9) 3릴 네온 슬롯머신 렌더링
-// ------------------------------------------------------------
 void mgDrawSlotSymbol(int cx, int cy, uint8_t sym) {
-  if (sym == 0) { // 체리
+  if (sym == 0) {
     canvas.fillCircle(cx - 7, cy + 7, 7, 0xFB7185U);
     canvas.fillCircle(cx + 7, cy + 9, 7, 0xE11D48U);
     canvas.drawLine(cx - 7, cy, cx + 2, cy - 12, 0x4ADE80U);
     canvas.drawLine(cx + 7, cy + 2, cx + 2, cy - 12, 0x4ADE80U);
-  } else if (sym == 1) { // 레몬
+  } else if (sym == 1) {
     canvas.fillEllipse(cx, cy, 14, 10, 0xFACC15U);
     canvas.fillCircle(cx - 14, cy, 3, 0xFACC15U);
     canvas.fillCircle(cx + 14, cy, 3, 0xFACC15U);
-  } else if (sym == 2) { // 황금 벨
+  } else if (sym == 2) {
     canvas.fillTriangle(cx, cy - 13, cx - 13, cy + 9, cx + 13, cy + 9, 0xFB923CU);
     canvas.fillCircle(cx, cy + 11, 4, 0xFACC15U);
-  } else if (sym == 3) { // 다이아몬드
+  } else if (sym == 3) {
     canvas.fillTriangle(cx, cy - 14, cx - 14, cy - 2, cx + 14, cy - 2, 0x38BDF8U);
     canvas.fillTriangle(cx, cy + 14, cx - 14, cy - 2, cx + 14, cy - 2, 0x0284C7U);
-  } else { // 777 잭팟
+  } else {
     canvas.setFont(&lgfx::fonts::Font4);
     canvas.setTextDatum(MC_DATUM);
     canvas.setTextColor(0xFACC15U);
@@ -1291,7 +1223,6 @@ void mgDrawSlot() {
   canvas.setFont(&lgfx::fonts::efontKR_16); canvas.setTextDatum(MC_DATUM); canvas.setTextColor(0xFACC15U);
   canvas.drawString("NEON SLOT 777", 120, 48);
 
-  // 3개 릴 창
   canvas.fillRoundRect(16, 70, 208, 86, 16, 0x151D2EU);
   canvas.drawRoundRect(16, 70, 208, 86, 16, 0xFACC15U);
   for (int i = 0; i < 3; i++) {
@@ -1309,14 +1240,10 @@ void mgDrawSlot() {
   canvas.drawString(mgSlotSpinning ? "회전 중..." : "당기기 (-5C)", 120, 231);
 }
 
-// ------------------------------------------------------------
-// 10) 다면체 주사위(D4~D20) & 4인 점수판 렌더링
-// ------------------------------------------------------------
 void mgDrawDice() {
   canvas.fillScreen(0x090D18U);
   mgDrawBackChip("<허브");
 
-  // 상단 2단 탭
   canvas.fillRoundRect(16,  35, 100, 26, 10, mgDiceTab == 0 ? 0x0284C7U : 0x1E293BU);
   canvas.fillRoundRect(124, 35, 100, 26, 10, mgDiceTab == 1 ? 0x0284C7U : 0x1E293BU);
   canvas.setFont(&lgfx::fonts::efontKR_12); canvas.setTextDatum(MC_DATUM);
@@ -1324,7 +1251,6 @@ void mgDrawDice() {
   canvas.setTextColor(mgDiceTab == 1 ? TFT_WHITE : 0x94A3B8U); canvas.drawString("4인 점수판", 174, 48);
 
   if (mgDiceTab == 0) {
-    // D4, D6, D8, D10, D12, D20 선택 버튼
     for (int i = 0; i < 6; i++) {
       int bx = 12 + i * 36;
       bool on = (mgDiceTypeIdx == i);
@@ -1334,7 +1260,6 @@ void mgDrawDice() {
       canvas.drawString(dLbl, bx + 17, 83);
     }
 
-    // 중앙 주사위 카드
     int shakeOff = (mgDiceRollFrames > 0) ? ((mgDiceRollFrames % 2 == 0) ? -5 : 5) : 0;
     canvas.fillRoundRect(62 + shakeOff, 112, 116, 104, 22, 0x151D2EU);
     canvas.drawRoundRect(62 + shakeOff, 112, 116, 104, 22, mgDiceRollFrames > 0 ? 0xFACC15U : 0x38BDF8U);
@@ -1347,7 +1272,6 @@ void mgDrawDice() {
     canvas.setFont(&lgfx::fonts::efontKR_12); canvas.setTextColor(0x94A3B8U);
     canvas.drawString("터치하거나 흔들어서 굴리기!", 120, 242);
   } else {
-    // 4인 보드게임 점수판
     const char* pNames[4] = { "P1", "P2", "P3", "P4" };
     const uint32_t pCols[4] = { 0x38BDF8U, 0xFB7185U, 0x4ADE80U, 0xFACC15U };
     for (int i = 0; i < 4; i++) {
