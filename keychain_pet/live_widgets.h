@@ -1,7 +1,7 @@
 #pragma once
 // ============================================================
-// RoboPet 3단계 모듈: 실시간 날씨 · 출퇴근 버스 · 폰/이어폰/키링 찾기
-// 위치: keychain_pet/live_widgets.h (수정 완료본)
+// RoboPet 3단계 모듈: 날씨 · 버스 · 찾기 · 어플 원격제어(M:)
+// 위치: keychain_pet/live_widgets.h
 // ============================================================
 #include <BLEScan.h>
 #include <BLEAdvertisedDevice.h>
@@ -52,7 +52,7 @@ static unsigned long lwNextRadarBeepMs = 0;
 
 static bool lwAlarmActive = false;
 static unsigned long lwLastAlarmBeepMs = 0;
-static String lwOwnerContact = "웹앱에서 연락처 등록";
+static String lwOwnerContact = "어플에서 연락처 등록";
 
 static bool lwTouching = false;
 static int lwStartX = 0, lwStartY = 0, lwLastX = 0, lwLastY = 0;
@@ -60,7 +60,7 @@ static int lwStartX = 0, lwStartY = 0, lwLastX = 0, lwLastY = 0;
 void lwInit() {
   lwCityName     = prefs.getString("lw_city", "서울");
   lwBusStop      = prefs.getString("lw_bstop", "출퇴근 정류장");
-  lwOwnerContact = prefs.getString("lw_owner", "웹앱에서 연락처 등록");
+  lwOwnerContact = prefs.getString("lw_owner", "어플에서 연락처 등록");
 }
 
 bool lwIsBlockingDim() {
@@ -83,6 +83,37 @@ int lwGetRemainingBusMin(int idx) {
 
 bool lwProcessBle(const char* cmd) {
   if (!cmd || !cmd[0]) return false;
+
+  // 🎛️ 어플 원격 제어 명령 (M:COL,idx / M:SND,0|1 / M:APP,mode / M:BRT,val)
+  if (cmd[0] == 'M' && cmd[1] == ':') {
+    String s(cmd + 2);
+    if (s.startsWith("COL,")) {
+      eyeColorIdx = constrain(s.substring(4).toInt(), 0, 5);
+      prefs.putUChar("color", eyeColorIdx);
+      markActivity();
+      sfxClick();
+    } else if (s.startsWith("SND,")) {
+      soundOn = (s.substring(4).toInt() == 1);
+      prefs.putBool("sound", soundOn);
+      if (soundOn) sfxClick();
+    } else if (s.startsWith("APP,")) {
+      int m = s.substring(4).toInt();
+      if (m >= MODE_LAUNCHER && m <= MODE_FINDER) {
+        appMode = (AppMode)m;
+        memoEditMode = false;
+        shutterCounting = false;
+        markActivity();
+        applyCurrentBrightness();
+        sfxSwipe();
+      }
+    } else if (s.startsWith("BRT,")) {
+      int b = constrain(s.substring(4).toInt(), 30, 255);
+      screenAwake = true;
+      isDimmed = false;
+      tft.setBrightness(b);
+    }
+    return true;
+  }
 
   if (cmd[0] == 'W' && cmd[1] == ':') {
     String s(cmd + 2);
@@ -403,7 +434,7 @@ void lwDrawWeatherScreen(uint32_t frame) {
     canvas.setFont(&lgfx::fonts::efontKR_16); canvas.setTextDatum(MC_DATUM); canvas.setTextColor(0x94A3B8U);
     canvas.drawString("날씨 대기 중", 164, 96);
     canvas.setFont(&lgfx::fonts::efontKR_12);
-    canvas.drawString("커플 웹앱과 BLE 연결 시", 120, 158);
+    canvas.drawString("RoboPet 어플과 연결 시", 120, 158);
     canvas.drawString("현재 위치 날씨가 자동 동기화!", 120, 178);
   }
 
@@ -423,7 +454,7 @@ void lwDrawBusScreen() {
   if (!lwBusReady || (!lwBuses[0].valid && !lwBuses[1].valid)) {
     canvas.setFont(&lgfx::fonts::efontKR_16); canvas.setTextColor(0xFACC15U); canvas.drawString("출퇴근 버스 알림", 120, 118);
     canvas.setFont(&lgfx::fonts::efontKR_12); canvas.setTextColor(0x94A3B8U);
-    canvas.drawString("커플 웹앱 [위치/날씨] 탭에서", 120, 148);
+    canvas.drawString("RoboPet 어플 [날씨·버스]에서", 120, 148);
     canvas.drawString("버스 정보를 전송해 주세요!", 120, 168);
   } else {
     for (int i = 0; i < 2; i++) {
@@ -484,7 +515,7 @@ void lwDrawFinderScreen(uint32_t frame) {
     canvas.setFont(&lgfx::fonts::efontKR_12);
     canvas.setTextColor(bleConnected ? 0x4ADE80U : 0xFB7185U);
     canvas.drawString(bleConnected ? "터치하면 폰에서 최대 알람!" : "먼저 폰과 BLE 연결 필요", 120, 232);
-    canvas.setTextColor(0x64748BU); canvas.drawString("(커플 웹앱 실행 중 작동)", 120, 250);
+    canvas.setTextColor(0x64748BU); canvas.drawString("(RoboPet 어플 연동 작동)", 120, 250);
 
   } else if (lwFinderTab == 1) {
     if (!lwTracking) {
@@ -545,7 +576,7 @@ void lwDrawFinderScreen(uint32_t frame) {
     canvas.setTextColor(0xFB7185U); canvas.drawString("주인을 찾습니다!", 120, 104);
     canvas.setTextColor(TFT_WHITE); canvas.drawString(lwOwnerContact, 120, 142);
     canvas.setFont(&lgfx::fonts::efontKR_12); canvas.setTextColor(0x94A3B8U);
-    canvas.drawString("폰 웹앱에 마지막 GPS 자동 저장", 120, 180);
+    canvas.drawString("폰 어플에 마지막 GPS 자동 저장", 120, 180);
 
     canvas.fillRoundRect(42, 220, 156, 34, 16, 0xE11D48U);
     canvas.setFont(&lgfx::fonts::efontKR_16); canvas.setTextColor(TFT_WHITE);
