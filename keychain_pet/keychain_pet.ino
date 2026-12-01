@@ -1,3 +1,4 @@
+```cpp
 #include <Arduino.h>
 #include <Wire.h>
 #include <math.h>
@@ -117,7 +118,7 @@ WebServer server(80);
 File uploadPhotoFile;
 
 // ============================================================
-// 3. 전체 17개 앱 목록 & 상태 변수
+// 3. 전체 18개 앱 목록 & 상태 변수
 // ============================================================
 const uint32_t EYE_COLORS[6] = {
   0x22E8FF, 0x4ADE80, 0xFB7185, 0xFACC15, 0xC084FC, 0xF8FAFC
@@ -147,6 +148,7 @@ enum AppMode {
   MODE_WEATHER,
   MODE_BUS,
   MODE_FINDER,
+  MODE_TODO,
   MODE_WIFI_SETUP
 };
 enum Mood { MOOD_NORMAL = 0, MOOD_HAPPY, MOOD_DIZZY, MOOD_SURPRISED, MOOD_GRUMPY };
@@ -158,29 +160,30 @@ struct AppItem {
   uint8_t iconId;
 };
 
-static const int TOTAL_LAUNCHER_APPS = 17;
+static const int TOTAL_LAUNCHER_APPS = 18;
 static const int LAUNCHER_PAGES = 3;
 
 static const AppItem LAUNCHER_APPS[TOTAL_LAUNCHER_APPS] = {
   // Page 1 (캐릭터 & 커플 메인)
   { MODE_PET,        "로봇 펫",    0x22E8FF, 0 },
   { MODE_CAT,        "도트·창가냥", 0x5EF9F2, 16 },
-  { MODE_CLOCK,      "디데이시계", 0xFB7185, 1 },
+  { MODE_CLOCK,      "시계·타이머", 0xFB7185, 1 },
   { MODE_PHOTO,      "포토 앨범",  0xEC4899, 2 },
   { MODE_COUPLE_MSG, "커플 톡톡",  0xF43F5E, 3 },
   { MODE_MEMO,       "커플메모장", 0xFACC15, 4 },
-  // Page 2 (리모컨 & 도구 & 오락실)
+  // Page 2 (리모컨 & 도구 & 10-in-1 오락실)
   { MODE_MUSIC,      "유튜브뮤직", 0xEF4444, 5 },
   { MODE_SHUTTER,    "셀카 셔터",  0x38BDF8, 6 },
   { MODE_SHORTS,     "쇼츠리모컨", 0xFB923C, 7 },
   { MODE_STEP,       "만보기",     0x4ADE80, 8 },
   { MODE_GAME,       "미니오락실", 0xC084FC, 9 },
   { MODE_CALC,       "계산기",     0x60A5FA, 10 },
-  // Page 3 (실시간 위젯 & 찾기 & 설정)
+  // Page 3 (실시간 위젯 & 할일 & 찾기 & 설정)
   { MODE_FLASH,      "후레쉬",     0xFDE047, 11 },
   { MODE_WEATHER,    "날씨/온도",  0x38BDF8, 12 },
   { MODE_BUS,        "버스 알림",  0x4ADE80, 13 },
   { MODE_FINDER,     "폰·이어폰",  0xFB7185, 14 },
+  { MODE_TODO,       "할일체크",   0x34D399, 17 },
   { MODE_WIFI_SETUP, "Wi-Fi설정",  0x94A3B8, 15 }
 };
 
@@ -523,7 +526,7 @@ void stepPhoto(int dir) {
 }
 
 // ============================================================
-// 7. BLE HID (미디어/볼륨/셔터 + 마우스 쇼츠 리모컨) & 커플 브릿지
+// 7. BLE HID (미디어/볼륨/셔터 + 마우스 쇼츠 리모컨) & 앱 브릿지
 // ============================================================
 BLEHIDDevice* hid = nullptr;
 BLECharacteristic* inputMedia = nullptr;
@@ -733,7 +736,6 @@ void pollIMU() {
   imuAy = ay / 4096.0f;
   float mag = sqrtf(imuAx * imuAx + imuAy * imuAy + (az / 4096.0f) * (az / 4096.0f));
 
-  // 상시 만보기
   stepAvgMag = stepAvgMag * 0.90f + mag * 0.10f;
   float dyn = mag - stepAvgMag;
   if (dyn < 0.08f) stepArmed = true;
@@ -749,7 +751,6 @@ void pollIMU() {
     if (lastStepYday != nowTm.tm_yday) { lastStepYday = nowTm.tm_yday; prefs.putInt("st_day", lastStepYday); }
   }
 
-  // 로봇 펫 모드에서만 흔들기 어지러움 발동
   if (appMode == MODE_PET && fabsf(mag - 1.0f) > 1.35f && millis() - lastShakeMs > 1800) {
     lastShakeMs = millis();
     markActivity();
@@ -854,7 +855,7 @@ void updateShutterTimer() {
 }
 
 // ============================================================
-// 9. 상단 상태바 전방 선언 & 2~5단계 모듈 포함
+// 9. 상단 상태바 전방 선언 & 모든 모듈 포함
 // ============================================================
 void drawStatusBar(bool showBackBtn);
 
@@ -862,6 +863,7 @@ void drawStatusBar(bool showBackBtn);
 #include "live_widgets.h"
 #include "window_cat.h"
 #include "robot_styles.h"
+#include "smart_companion.h"
 
 // ============================================================
 // 10. BLE 수신 명령 처리
@@ -890,6 +892,7 @@ void processBleIncoming() {
     portEXIT_CRITICAL(&bleMux);
 
     if (lwProcessBle(cmd)) continue;
+    if (scProcessBle(cmd)) continue;
 
     if (cmd[0] == 'C') {
       drawBuf.fillScreen(TFT_BLACK); hasDrawing = false; memoEditMode = false;
@@ -955,7 +958,7 @@ void processBleIncoming() {
 }
 
 // ============================================================
-// 11. Wi-Fi 컨트롤 센터 (그림판 + 포토앨범 업로드 + 설정 + OTA)
+// 11. Wi-Fi 컨트롤 센터
 // ============================================================
 static const char WIFI_HTML[] PROGMEM = R"rawliteral(
 <!DOCTYPE html>
@@ -963,7 +966,7 @@ static const char WIFI_HTML[] PROGMEM = R"rawliteral(
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
-<title>RoboPet v3.0 컨트롤</title>
+<title>RoboPet 컨트롤</title>
 <style>
   * { box-sizing:border-box; -webkit-tap-highlight-color:transparent; }
   body { margin:0; padding:12px; font-family:-apple-system,sans-serif; background:#0b0f19; color:#f1f5f9; max-width:440px; margin:auto; }
@@ -994,14 +997,13 @@ static const char WIFI_HTML[] PROGMEM = R"rawliteral(
 </style>
 </head>
 <body>
-  <h1>🤖 RoboPet v3.0 컨트롤</h1>
+  <h1>🤖 RoboPet 컨트롤</h1>
   <div class="tabs">
     <button class="tab on" onclick="openTab(0,this)">🎨 그림판</button>
     <button class="tab" onclick="openTab(1,this)">📸 포토</button>
     <button class="tab" onclick="openTab(2,this)">⚙️ 설정</button>
     <button class="tab" onclick="openTab(3,this)">⚡ OTA</button>
   </div>
-
   <div class="panel on" id="p0">
     <div class="pad-wrap"><canvas id="pad" width="240" height="280"></canvas></div>
     <div class="palette">
@@ -1021,7 +1023,6 @@ static const char WIFI_HTML[] PROGMEM = R"rawliteral(
     </div>
     <div class="msg" id="drawMsg">그리면 키링에 실시간으로 뜹니다!</div>
   </div>
-
   <div class="panel" id="p1">
     <p style="font-size:0.8rem;color:#94a3b8;margin-top:0;">폰 갤러리 사진을 고르면 자동으로 240×280 고화질로 맞춰 최대 12장 저장합니다!</p>
     <label>저장할 사진 슬롯 선택</label>
@@ -1035,7 +1036,6 @@ static const char WIFI_HTML[] PROGMEM = R"rawliteral(
     </div>
     <div class="msg" id="photoMsg">사진을 선택하면 미리보기가 뜹니다!</div>
   </div>
-
   <div class="panel" id="p2">
     <form action="/save" method="POST" onsubmit="fillNowTime()">
       <input type="hidden" name="nowtime" id="nowtime">
@@ -1056,7 +1056,6 @@ static const char WIFI_HTML[] PROGMEM = R"rawliteral(
       <button class="act primary" style="margin-top:12px" type="submit">저장 + 시간 동기화 후 재부팅</button>
     </form>
   </div>
-
   <div class="panel" id="p3">
     <p style="font-size:0.8rem;color:#94a3b8;margin-top:0;"><b>2_WIFI_OTA_UPDATE.bin</b> 파일을 선택해 무선 업데이트합니다.</p>
     <form method="POST" action="/ota" enctype="multipart/form-data">
@@ -1064,11 +1063,9 @@ static const char WIFI_HTML[] PROGMEM = R"rawliteral(
       <button class="act red" style="margin-top:10px" type="submit">무선 업데이트 시작</button>
     </form>
   </div>
-
   <form action="/reboot" method="POST" style="margin-top:10px;">
     <button class="act gray" type="submit">키링 모드로 돌아가기 (재부팅)</button>
   </form>
-
 <script>
   function openTab(idx, btn) {
     document.querySelectorAll('.tab').forEach(b => b.classList.remove('on'));
@@ -1101,12 +1098,10 @@ static const char WIFI_HTML[] PROGMEM = R"rawliteral(
     }).catch(() => {});
   }
   refreshState();
-
   const pCan = document.getElementById('photoPrev');
   const pCtx = pCan.getContext('2d');
   let photoReady = false;
   pCtx.fillStyle = '#000'; pCtx.fillRect(0, 0, 240, 280);
-
   function previewPhoto(input) {
     const file = input.files[0];
     if (!file) return;
@@ -1121,7 +1116,6 @@ static const char WIFI_HTML[] PROGMEM = R"rawliteral(
     };
     img.src = URL.createObjectURL(file);
   }
-
   function uploadPhoto() {
     if (!photoReady) { document.getElementById('photoMsg').textContent = '먼저 사진을 선택해 주세요!'; return; }
     const slot = document.getElementById('photoSlot').value;
@@ -1140,13 +1134,11 @@ static const char WIFI_HTML[] PROGMEM = R"rawliteral(
         refreshState();
       }).catch(() => { document.getElementById('photoMsg').textContent = '전송 오류'; });
   }
-
   function deletePhoto() {
     const slot = document.getElementById('photoSlot').value;
     fetch('/del_photo?slot=' + slot, { method: 'POST' })
       .then(() => { document.getElementById('photoMsg').textContent = `🗑️ 슬롯 #${Number(slot)+1} 삭제 완료`; refreshState(); });
   }
-
   const c = document.getElementById('pad'), ctx = c.getContext('2d'), msg = document.getElementById('drawMsg');
   let curCol = '22E8FF', penR = 4, drawing = false, lx = 0, ly = 0, queue = [], sending = false;
   ctx.fillStyle = '#000'; ctx.fillRect(0, 0, 240, 280);
@@ -1188,7 +1180,6 @@ void enterWifiSetupMode() {
   WiFi.softAP("RoboPet-Setup", "12345678");
 
   server.on("/", HTTP_GET, []() { server.send_P(200, "text/html", WIFI_HTML); });
-
   server.on("/state", HTTP_GET, []() {
     char dStr[16];
     snprintf(dStr, sizeof(dStr), "%04d-%02d-%02d", ddayYear, ddayMonth, ddayDay);
@@ -1201,7 +1192,6 @@ void enterWifiSetupMode() {
                   "\",\"goal\":" + String(stepGoal) + ",\"photos\":" + pArr + "}";
     server.send(200, "application/json", json);
   });
-
   server.on("/upload_photo", HTTP_POST, []() {
     scanPhotos();
     int slot = constrain(server.arg("slot").toInt(), 0, MAX_PHOTOS - 1);
@@ -1226,7 +1216,6 @@ void enterWifiSetupMode() {
       if (uploadPhotoFile) uploadPhotoFile.close();
     }
   });
-
   server.on("/del_photo", HTTP_POST, []() {
     int slot = constrain(server.arg("slot").toInt(), 0, MAX_PHOTOS - 1);
     char path[24];
@@ -1236,7 +1225,6 @@ void enterWifiSetupMode() {
     sfxClick();
     server.send(200, "text/plain", "ok");
   });
-
   server.on("/draw", HTTP_POST, []() {
     uint32_t col = (uint32_t)strtoul(server.arg("c").c_str(), nullptr, 16);
     int r = constrain(server.arg("r").toInt(), 1, 12);
@@ -1258,17 +1246,14 @@ void enterWifiSetupMode() {
     drawBuf.pushSprite(0, 0);
     server.send(200, "text/plain", "ok");
   });
-
   server.on("/clear", HTTP_POST, []() {
     drawBuf.fillScreen(TFT_BLACK); wifiLiveDrawActive = true;
     drawBuf.pushSprite(0, 0); sfxClick(); server.send(200, "text/plain", "ok");
   });
-
   server.on("/save_draw", HTTP_POST, []() {
     bool ok = saveDrawing(); if (ok) sfxHappy();
     server.send(200, "text/plain", ok ? "saved" : "err");
   });
-
   server.on("/save", HTTP_POST, []() {
     if (server.hasArg("color")) eyeColorIdx = constrain(server.arg("color").toInt(), 0, 5);
     if (server.hasArg("sound")) soundOn = (server.arg("sound") == "1");
@@ -1291,12 +1276,10 @@ void enterWifiSetupMode() {
     server.send(200, "text/html; charset=utf-8", "<h2>저장 완료! 키링이 재부팅됩니다...</h2>");
     delay(600); ESP.restart();
   });
-
   server.on("/reboot", HTTP_POST, []() {
     server.send(200, "text/html; charset=utf-8", "<h2>재부팅 중...</h2>");
     delay(400); ESP.restart();
   });
-
   server.on("/ota", HTTP_POST, []() {
     server.send(200, "text/html; charset=utf-8", Update.hasError() ? "<h2>실패</h2>" : "<h2>업데이트 성공! 재부팅 중...</h2>");
     delay(600); ESP.restart();
@@ -1311,7 +1294,7 @@ void enterWifiSetupMode() {
 }
 
 // ============================================================
-// 12. 터치 제스처 (앱 서랍 + 17개 앱) & 측면 PWR 버튼
+// 12. 터치 제스처 (앱 서랍 + 18개 앱) & 측면 PWR 버튼
 // ============================================================
 bool touching = false;
 int startX = 0, startY = 0, lastX = 0, lastY = 0;
@@ -1340,8 +1323,9 @@ void handleTouch() {
     if (wasOff) { sfxBoot(); return; }
   }
 
-  // 원격 분실 사이렌 해제 우선 처리
+  // 원격 분실 사이렌 & 타이머 알람 & VIP 알림 팝업 우선 해제
   if (lwHandleAlarmTouch(nowTouch)) return;
+  if (scHandleOverlayTouch(nowTouch)) return;
 
   // 커플 알림 팝업이 떠 있을 때 터치하면 닫기
   if (couplePopupIdx >= 0 && millis() < couplePopupUntilMs) {
@@ -1353,9 +1337,11 @@ void handleTouch() {
     return;
   }
 
-  // 2~5단계 전용 모듈 터치 위임
-  if (appMode == MODE_GAME) { mgHandleTouch(nowTouch, tx, ty); return; }
-  if (appMode == MODE_CAT)  { wcHandleTouch(nowTouch, tx, ty); return; }
+  // 전용 모듈 터치 위임
+  if (appMode == MODE_GAME)  { mgHandleTouch(nowTouch, tx, ty); return; }
+  if (appMode == MODE_CAT)   { wcHandleTouch(nowTouch, tx, ty); return; }
+  if (appMode == MODE_CLOCK) { scHandleClockTouch(nowTouch, tx, ty); return; }
+  if (appMode == MODE_TODO)  { scHandleTodoTouch(nowTouch, tx, ty); return; }
   if (appMode == MODE_WEATHER || appMode == MODE_BUS || appMode == MODE_FINDER) {
     lwHandleTouch(nowTouch, tx, ty);
     return;
@@ -1409,7 +1395,7 @@ void handleTouch() {
     int totalDx = lastX - startX, totalDy = lastY - startY;
     bool isTap = (hypotf(totalDx, totalDy) < 24 && !rubDone);
 
-    // 0) 앱 서랍 (Launcher, 3페이지)
+    // 0) 앱 서랍 (Launcher, 3페이지 18개 앱)
     if (appMode == MODE_LAUNCHER) {
       if (abs(totalDx) > 50 && abs(totalDx) > abs(totalDy)) {
         launcherPage = (launcherPage + (totalDx < 0 ? 1 : LAUNCHER_PAGES - 1)) % LAUNCHER_PAGES;
@@ -1456,10 +1442,10 @@ void handleTouch() {
       if (appMode == MODE_FLASH && (abs(totalDx) > 50 || abs(totalDy) > 50)) {
         appMode = MODE_LAUNCHER; applyCurrentBrightness(); sfxSwipe(); return;
       }
-      if (appMode == MODE_PET || appMode == MODE_CLOCK) {
+      if (appMode == MODE_PET) {
         if (totalDy < -55 && abs(totalDy) > abs(totalDx)) { appMode = MODE_LAUNCHER; sfxSwipe(); return; }
         if (abs(totalDx) > 55 && abs(totalDx) > abs(totalDy)) {
-          appMode = (appMode == MODE_PET) ? MODE_CLOCK : MODE_PET; sfxSwipe(); return;
+          appMode = MODE_CLOCK; sfxSwipe(); return;
         }
       }
       if (appMode == MODE_MUSIC && abs(totalDy) > 45 && abs(totalDy) > abs(totalDx) * 1.2f) {
@@ -1614,7 +1600,7 @@ void handlePowerButton() {
 }
 
 // ============================================================
-// 13. 화면 렌더링 (앱 서랍 + 17개 앱 + 오버레이)
+// 13. 화면 렌더링 (앱 서랍 + 18개 앱 + 오버레이)
 // ============================================================
 void drawStatusBar(bool showBackBtn) {
   if (showBackBtn) {
@@ -1709,6 +1695,9 @@ void drawAppIcon(int cx, int cy, uint8_t id, uint32_t col) {
     case 16:
       wcDrawAppIcon(cx, cy, col);
       break;
+    case 17:
+      scDrawTodoIcon(cx, cy, col);
+      break;
     default:
       lwDrawExtraIcon(cx, cy, id, col);
       break;
@@ -1740,40 +1729,6 @@ void drawLauncherScreen() {
   for (int p = 0; p < LAUNCHER_PAGES; p++) {
     canvas.fillCircle(104 + p * 16, 266, launcherPage == p ? 4 : 2, launcherPage == p ? 0x38BDF8U : 0x475569U);
   }
-}
-
-void drawClockDdayScreen() {
-  struct tm t; bool valid = getNowTm(t);
-  static const char* WDAYS[7] = { "일", "월", "화", "수", "목", "금", "토" };
-  canvas.setFont(&lgfx::fonts::efontKR_16); canvas.setTextDatum(TC_DATUM);
-  if (valid) {
-    char dBuf[40]; snprintf(dBuf, sizeof(dBuf), "%04d.%02d.%02d (%s)", t.tm_year+1900, t.tm_mon+1, t.tm_mday, WDAYS[t.tm_wday%7]);
-    canvas.setTextColor(0x94A3B8U); canvas.drawString(dBuf, 120, 38);
-    char hm[10]; snprintf(hm, sizeof(hm), "%02d:%02d", t.tm_hour, t.tm_min);
-    canvas.setFont(&lgfx::fonts::Font6); canvas.setTextColor(TFT_WHITE); canvas.drawString(hm, 112, 66);
-    char sc[6]; snprintf(sc, sizeof(sc), "%02d", t.tm_sec);
-    canvas.setFont(&lgfx::fonts::Font2); canvas.setTextDatum(BL_DATUM); canvas.setTextColor(EYE_COLORS[eyeColorIdx]); canvas.drawString(sc, 194, 112);
-  } else {
-    canvas.setTextColor(0xFACC15U); canvas.drawString("시간 동기화 대기 중", 120, 44);
-    canvas.setFont(&lgfx::fonts::Font6); canvas.setTextColor(0x475569U); canvas.drawString("--:--", 120, 68);
-  }
-  canvas.fillRoundRect(18, 130, 204, 86, 18, 0x1E1528U);
-  canvas.drawRoundRect(18, 130, 204, 86, 18, 0xFB7185U);
-  canvas.fillCircle(36, 149, 4, 0xFB7185U); canvas.fillCircle(43, 149, 4, 0xFB7185U);
-  canvas.fillTriangle(32, 151, 47, 151, 39, 159, 0xFB7185U);
-  canvas.setFont(&lgfx::fonts::efontKR_16); canvas.setTextDatum(ML_DATUM); canvas.setTextColor(0xFECDD3U);
-  canvas.drawString(ddayLabel, 54, 152);
-  char ddayStr[24];
-  if (valid) {
-    long diff = dateToDays(t.tm_year+1900, t.tm_mon+1, t.tm_mday) - dateToDays(ddayYear, ddayMonth, ddayDay);
-    if (diff >= 0) snprintf(ddayStr, sizeof(ddayStr), "D+%ld", diff + 1);
-    else snprintf(ddayStr, sizeof(ddayStr), "D-%ld", -diff);
-  } else snprintf(ddayStr, sizeof(ddayStr), "BLE 연결 필요");
-  canvas.setFont(valid ? (const lgfx::IFont*)&lgfx::fonts::Font4 : (const lgfx::IFont*)&lgfx::fonts::efontKR_16);
-  canvas.setTextDatum(MC_DATUM); canvas.setTextColor(0xFB7185U); canvas.drawString(ddayStr, 120, 192);
-  char miniStep[32]; snprintf(miniStep, sizeof(miniStep), "오늘 %lu 걸음", (unsigned long)stepCount);
-  canvas.setFont(&lgfx::fonts::efontKR_16); canvas.setTextColor(0x4ADE80U); canvas.drawString(miniStep, 120, 240);
-  canvas.fillRoundRect(92, 267, 56, 4, 2, 0x334155U);
 }
 
 void drawPhotoScreen() {
@@ -2057,6 +2012,7 @@ void setup() {
   lwInit();
   wcInit();
   rsInit();
+  scInit();
 
   tft.init(); tft.setRotation(0); tft.setBrightness(BRIGHT_ACTIVE);
   canvas.setPsram(true);   canvas.setColorDepth(16);   canvas.createSprite(240, 280);
@@ -2098,6 +2054,7 @@ void loop() {
   mgUpdate();
   lwUpdate();
   wcUpdate();
+  scUpdate();
 
   if (appMode == MODE_PHOTO && photoSlideshow && photoCount > 1 && millis() - lastSlideMs > 5000) {
     lastSlideMs = millis();
@@ -2105,7 +2062,7 @@ void loop() {
   }
 
   if (screenAwake && !isDimmed && !memoEditMode && !shutterCounting &&
-      appMode != MODE_FLASH && !mgIsActivePlay() && !lwIsBlockingDim() &&
+      appMode != MODE_FLASH && !mgIsActivePlay() && !lwIsBlockingDim() && !scIsBlockingDim() &&
       (millis() - lastActivityMs > DIM_TIMEOUT_MS)) {
     isDimmed = true;
     applyCurrentBrightness();
@@ -2139,7 +2096,7 @@ void loop() {
     case MODE_LAUNCHER:   drawLauncherScreen(); break;
     case MODE_PET:        rsDrawPetScreen(frame); drawStatusBar(true); break;
     case MODE_CAT:        wcDrawScreen(frame); break;
-    case MODE_CLOCK:      drawClockDdayScreen(); drawStatusBar(true); break;
+    case MODE_CLOCK:      scDrawClockModeScreen(); break;
     case MODE_PHOTO:      drawPhotoScreen(); if (photoCount == 0 || millis() < photoHudUntilMs) drawStatusBar(true); break;
     case MODE_COUPLE_MSG: drawCoupleMsgScreen(); drawStatusBar(true); break;
     case MODE_MEMO:       drawMemoScreen(); if (!memoEditMode) drawStatusBar(true); break;
@@ -2153,9 +2110,12 @@ void loop() {
     case MODE_WEATHER:    lwDrawWeatherScreen(frame); break;
     case MODE_BUS:        lwDrawBusScreen(); break;
     case MODE_FINDER:     lwDrawFinderScreen(frame); break;
+    case MODE_TODO:       scDrawTodoScreen(); break;
     default: break;
   }
   drawCouplePopupOverlay();
+  scDrawOverlays();
   lwDrawAlarmOverlay();
   canvas.pushSprite(0, 0);
 }
+```
