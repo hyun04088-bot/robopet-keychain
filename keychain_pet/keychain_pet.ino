@@ -1,4 +1,3 @@
-```cpp
 #include <Arduino.h>
 #include <Wire.h>
 #include <math.h>
@@ -116,7 +115,10 @@ LGFX_Sprite photoBuf(&tft);
 Preferences prefs;
 WebServer server(80);
 File uploadPhotoFile;
+File uploadVideoFile;
 
+// ============================================================
+// 3. 전체 21개 앱 목록 & 상태 변수
 // ============================================================
 // 3. 전체 20개 앱 목록 & 상태 변수
 // ============================================================
@@ -151,6 +153,7 @@ enum AppMode {
   MODE_TODO,
   MODE_AQUARIUM,
   MODE_NAV,
+  MODE_VIDEO,
   MODE_WIFI_SETUP
 };
 enum Mood { MOOD_NORMAL = 0, MOOD_HAPPY, MOOD_DIZZY, MOOD_SURPRISED, MOOD_GRUMPY };
@@ -162,7 +165,7 @@ struct AppItem {
   uint8_t iconId;
 };
 
-static const int TOTAL_LAUNCHER_APPS = 20;
+static const int TOTAL_LAUNCHER_APPS = 21;
 static const int LAUNCHER_PAGES = 4;
 
 static const AppItem LAUNCHER_APPS[TOTAL_LAUNCHER_APPS] = {
@@ -187,8 +190,9 @@ static const AppItem LAUNCHER_APPS[TOTAL_LAUNCHER_APPS] = {
   { MODE_FINDER,     "폰·이어폰",  0xFB7185, 14 },
   { MODE_TODO,       "할일체크",   0x34D399, 17 },
   { MODE_AQUARIUM,   "아쿠아리움", 0x22D3EE, 18 },
-  // Page 4 (나침반 길찾기 & 설정)
+  // Page 4 (나침반 길찾기 & 미니영상 & 설정)
   { MODE_NAV,        "나침반내비", 0x22C55E, 19 },
+  { MODE_VIDEO,      "미니 영상",  0xF472B6, 20 },
   { MODE_WIFI_SETUP, "Wi-Fi설정",  0x94A3B8, 15 }
 };
 
@@ -863,6 +867,7 @@ void updateShutterTimer() {
 // 9. 상단 상태바 전방 선언 & 모든 모듈 포함
 // ============================================================
 void drawStatusBar(bool showBackBtn);
+void enterWifiSetupMode();
 
 #include "minigames.h"
 #include "live_widgets.h"
@@ -870,6 +875,7 @@ void drawStatusBar(bool showBackBtn);
 #include "robot_styles.h"
 #include "smart_companion.h"
 #include "nav_aquarium.h"
+#include "video_frame.h"
 
 // ============================================================
 // 10. BLE 수신 명령 처리
@@ -965,7 +971,7 @@ void processBleIncoming() {
 }
 
 // ============================================================
-// 11. Wi-Fi 컨트롤 센터
+// 11. Wi-Fi 컨트롤 센터 (그림판 · 포토 · 미니영상 · 설정 · OTA)
 // ============================================================
 static const char WIFI_HTML[] PROGMEM = R"rawliteral(
 <!DOCTYPE html>
@@ -978,8 +984,8 @@ static const char WIFI_HTML[] PROGMEM = R"rawliteral(
   * { box-sizing:border-box; -webkit-tap-highlight-color:transparent; }
   body { margin:0; padding:12px; font-family:-apple-system,sans-serif; background:#0b0f19; color:#f1f5f9; max-width:440px; margin:auto; }
   h1 { margin:0 0 10px; font-size:1.1rem; text-align:center; color:#38bdf8; }
-  .tabs { display:grid; grid-template-columns:repeat(4,1fr); gap:5px; margin-bottom:10px; }
-  .tab { padding:9px 2px; border:none; border-radius:10px; background:#1e293b; color:#94a3b8; font-weight:700; font-size:0.78rem; cursor:pointer; }
+  .tabs { display:grid; grid-template-columns:repeat(5,1fr); gap:4px; margin-bottom:10px; }
+  .tab { padding:9px 2px; border:none; border-radius:10px; background:#1e293b; color:#94a3b8; font-weight:700; font-size:0.72rem; cursor:pointer; }
   .tab.on { background:#0284c7; color:#fff; }
   .panel { display:none; background:#151c2c; border:1px solid #263147; border-radius:16px; padding:13px; }
   .panel.on { display:block; }
@@ -991,7 +997,7 @@ static const char WIFI_HTML[] PROGMEM = R"rawliteral(
   .row { display:flex; align-items:center; gap:8px; margin:7px 0; font-size:0.82rem; }
   .btns { display:grid; grid-template-columns:1fr 1fr; gap:8px; margin-top:8px; }
   button.act, select, input[type=file], input[type=text], input[type=date], input[type=number] {
-    width:100%; padding:10px; border-radius:10px; border:1px solid #334155; background:#0f172a; color:#fff; font-size:0.88rem; font-weight:600;
+    width:100%; padding:10px; border-radius:10px; border:1px solid #334155; background:#0f172a; color:#fff; font-size:0.86rem; font-weight:600;
   }
   button.act { font-weight:700; cursor:pointer; }
   button.primary { background:#0284c7; border:none; }
@@ -999,17 +1005,20 @@ static const char WIFI_HTML[] PROGMEM = R"rawliteral(
   button.green { background:#16a34a; border:none; }
   button.red { background:#e11d48; border:none; }
   button.gray { background:#334155; border:none; }
-  .msg { text-align:center; font-size:0.78rem; color:#7dd3fc; min-height:18px; margin-top:6px; }
+  .msg { text-align:center; font-size:0.78rem; color:#7dd3fc; min-height:18px; margin-top:6px; line-height:1.4; }
   label { display:block; font-size:0.8rem; color:#94a3b8; margin:9px 0 4px; }
+  .pbar { width:100%; height:8px; background:#0f172a; border-radius:99px; overflow:hidden; margin-top:8px; display:none; }
+  .pbar-fill { height:100%; width:0%; background:#f472b6; transition:width 0.1s; }
 </style>
 </head>
 <body>
   <h1>🤖 RoboPet 컨트롤</h1>
   <div class="tabs">
-    <button class="tab on" onclick="openTab(0,this)">🎨 그림판</button>
+    <button class="tab on" onclick="openTab(0,this)">🎨 그림</button>
     <button class="tab" onclick="openTab(1,this)">📸 포토</button>
-    <button class="tab" onclick="openTab(2,this)">⚙️ 설정</button>
-    <button class="tab" onclick="openTab(3,this)">⚡ OTA</button>
+    <button class="tab" onclick="openTab(2,this)">🎬 영상</button>
+    <button class="tab" onclick="openTab(3,this)">⚙️ 설정</button>
+    <button class="tab" onclick="openTab(4,this)">⚡ OTA</button>
   </div>
   <div class="panel on" id="p0">
     <div class="pad-wrap"><canvas id="pad" width="240" height="280"></canvas></div>
@@ -1044,6 +1053,27 @@ static const char WIFI_HTML[] PROGMEM = R"rawliteral(
     <div class="msg" id="photoMsg">사진을 선택하면 미리보기가 뜹니다!</div>
   </div>
   <div class="panel" id="p2">
+    <p style="font-size:0.78rem;color:#94a3b8;margin-top:0;">갤러리 짧은 동영상(MP4/MOV)을 고르면 <b>자동으로 무음 루프 영상으로 변환</b>해 키링에 저장합니다! (최대 2개 슬롯)</p>
+    <label>저장할 영상 슬롯</label>
+    <select id="vidSlot"></select>
+    <label>변환 길이 & 부드러움</label>
+    <select id="vidQuality">
+      <option value="8,10">표준 (최대 8초 · 10fps 추천)</option>
+      <option value="11,8">길게 (최대 11초 · 8fps)</option>
+      <option value="6,14">부드럽게 (최대 6초 · 14fps)</option>
+    </select>
+    <label>동영상 파일 선택 (MP4 / WEBM)</label>
+    <input type="file" id="vidFile" accept="video/*" onchange="loadVideoFile(this)">
+    <video id="vidSrc" muted playsinline style="display:none;"></video>
+    <div class="pad-wrap" style="margin-top:10px;"><canvas id="vidPrev" width="120" height="140" style="width:180px;height:210px;"></canvas></div>
+    <div class="pbar" id="vidBarWrap"><div class="pbar-fill" id="vidBarFill"></div></div>
+    <div class="btns">
+      <button class="act pink" id="btnVidUpload" onclick="convertAndUploadVideo()">🎬 변환 & 키링 업로드</button>
+      <button class="act gray" onclick="deleteVideo()">🗑️ 슬롯 삭제</button>
+    </div>
+    <div class="msg" id="vidMsg">동영상을 선택하면 첫 화면이 미리 표시됩니다.</div>
+  </div>
+  <div class="panel" id="p3">
     <form action="/save" method="POST" onsubmit="fillNowTime()">
       <input type="hidden" name="nowtime" id="nowtime">
       <label>로봇 눈 & 게임 색상</label>
@@ -1063,7 +1093,7 @@ static const char WIFI_HTML[] PROGMEM = R"rawliteral(
       <button class="act primary" style="margin-top:12px" type="submit">저장 + 시간 동기화 후 재부팅</button>
     </form>
   </div>
-  <div class="panel" id="p3">
+  <div class="panel" id="p4">
     <p style="font-size:0.8rem;color:#94a3b8;margin-top:0;"><b>2_WIFI_OTA_UPDATE.bin</b> 파일을 선택해 무선 업데이트합니다.</p>
     <form method="POST" action="/ota" enctype="multipart/form-data">
       <input type="file" name="update" accept=".bin" required>
@@ -1102,9 +1132,20 @@ static const char WIFI_HTML[] PROGMEM = R"rawliteral(
         sel.appendChild(opt);
       }
       sel.value = prev;
+      const vsel = document.getElementById('vidSlot');
+      const vprev = vsel.value || '0';
+      vsel.innerHTML = '';
+      for (let i = 0; i < 2; i++) {
+        const opt = document.createElement('option');
+        opt.value = i;
+        opt.textContent = `영상 슬롯 #${i+1} ${(d.videos && d.videos[i]) ? '(🎬 저장됨)' : '(비어있음)'}`;
+        vsel.appendChild(opt);
+      }
+      vsel.value = vprev;
     }).catch(() => {});
   }
   refreshState();
+
   const pCan = document.getElementById('photoPrev');
   const pCtx = pCan.getContext('2d');
   let photoReady = false;
@@ -1146,6 +1187,106 @@ static const char WIFI_HTML[] PROGMEM = R"rawliteral(
     fetch('/del_photo?slot=' + slot, { method: 'POST' })
       .then(() => { document.getElementById('photoMsg').textContent = `🗑️ 슬롯 #${Number(slot)+1} 삭제 완료`; refreshState(); });
   }
+
+  // 🎬 동영상 -> RPV1 (120x140 RGB565) 변환 & 업로드
+  const vEl = document.getElementById('vidSrc');
+  const vCan = document.getElementById('vidPrev');
+  const vCtx = vCan.getContext('2d', { willReadFrequently: true });
+  let vidReady = false, vidBusy = false;
+  vCtx.fillStyle = '#000'; vCtx.fillRect(0, 0, 120, 140);
+
+  function drawVideoFrameToCanvas() {
+    const vw = vEl.videoWidth || 120, vh = vEl.videoHeight || 140;
+    const scale = Math.max(120 / vw, 140 / vh);
+    const dw = vw * scale, dh = vh * scale;
+    vCtx.fillStyle = '#000';
+    vCtx.fillRect(0, 0, 120, 140);
+    vCtx.drawImage(vEl, (120 - dw) / 2, (140 - dh) / 2, dw, dh);
+  }
+  function seekVideo(sec) {
+    return new Promise((resolve) => {
+      const onSeeked = () => { vEl.removeEventListener('seeked', onSeeked); resolve(); };
+      vEl.addEventListener('seeked', onSeeked);
+      vEl.currentTime = Math.min(sec, Math.max(0, (vEl.duration || 0.1) - 0.02));
+    });
+  }
+  function loadVideoFile(input) {
+    const file = input.files[0];
+    if (!file) return;
+    vidReady = false;
+    vEl.src = URL.createObjectURL(file);
+    vEl.onloadeddata = async () => {
+      await seekVideo(0.05);
+      drawVideoFrameToCanvas();
+      vidReady = true;
+      const dur = (vEl.duration || 0).toFixed(1);
+      document.getElementById('vidMsg').textContent = `준비 완료 (${dur}초 영상) · [변환 & 키링 업로드]를 누르세요!`;
+    };
+  }
+  async function convertAndUploadVideo() {
+    if (vidBusy) return;
+    if (!vidReady) { document.getElementById('vidMsg').textContent = '먼저 동영상을 선택해 주세요!'; return; }
+    vidBusy = true;
+    const btn = document.getElementById('btnVidUpload');
+    const barWrap = document.getElementById('vidBarWrap');
+    const barFill = document.getElementById('vidBarFill');
+    const msgEl = document.getElementById('vidMsg');
+    btn.disabled = true;
+    barWrap.style.display = 'block';
+    barFill.style.width = '5%';
+
+    try {
+      const [maxSec, fps] = document.getElementById('vidQuality').value.split(',').map(Number);
+      const useDur = Math.min(vEl.duration || 1, maxSec);
+      const count = Math.max(1, Math.min(95, Math.floor(useDur * fps)));
+      const frameBytes = 120 * 140 * 2;
+      const outBuf = new ArrayBuffer(16 + count * frameBytes);
+      const hdr = new DataView(outBuf, 0, 16);
+      hdr.setUint8(0, 82); hdr.setUint8(1, 80); hdr.setUint8(2, 86); hdr.setUint8(3, 49); // "RPV1"
+      hdr.setUint16(4, 120, true);
+      hdr.setUint16(6, 140, true);
+      hdr.setUint16(8, count, true);
+      hdr.setUint16(10, fps, true);
+
+      const pixAll = new Uint16Array(outBuf, 16);
+      for (let f = 0; f < count; f++) {
+        await seekVideo(f / fps);
+        drawVideoFrameToCanvas();
+        const rgba = vCtx.getImageData(0, 0, 120, 140).data;
+        const base = f * 120 * 140;
+        for (let i = 0, j = 0; i < 120 * 140; i++, j += 4) {
+          pixAll[base + i] = ((rgba[j] & 0xF8) << 8) | ((rgba[j+1] & 0xFC) << 3) | (rgba[j+2] >> 3);
+        }
+        const pct = Math.round(((f + 1) / count) * 75);
+        barFill.style.width = pct + '%';
+        msgEl.textContent = `프레임 변환 중... (${f + 1}/${count})`;
+      }
+
+      const slot = document.getElementById('vidSlot').value;
+      msgEl.textContent = `키링으로 업로드 중 (${(outBuf.byteLength / 1048576).toFixed(2)}MB)...`;
+      barFill.style.width = '88%';
+      const fd = new FormData();
+      fd.append('video', new Blob([outBuf], { type: 'application/octet-stream' }), 'clip.rpv');
+      const res = await fetch('/upload_video?slot=' + slot, { method: 'POST', body: fd });
+      const txt = await res.text();
+      barFill.style.width = '100%';
+      msgEl.textContent = (txt === 'ok')
+        ? `✅ 영상 슬롯 #${Number(slot)+1} (${count}프레임) 업로드 완료! 재부팅 후 재생하세요.`
+        : '업로드 실패 (저장공간 부족 또는 연결 끊김)';
+      refreshState();
+    } catch (_) {
+      msgEl.textContent = '변환/전송 중 오류가 발생했습니다. 짧은 MP4로 다시 시도해 주세요.';
+    } finally {
+      vidBusy = false;
+      btn.disabled = false;
+    }
+  }
+  function deleteVideo() {
+    const slot = document.getElementById('vidSlot').value;
+    fetch('/del_video?slot=' + slot, { method: 'POST' })
+      .then(() => { document.getElementById('vidMsg').textContent = `🗑️ 영상 슬롯 #${Number(slot)+1} 삭제 완료`; refreshState(); });
+  }
+
   const c = document.getElementById('pad'), ctx = c.getContext('2d'), msg = document.getElementById('drawMsg');
   let curCol = '22E8FF', penR = 4, drawing = false, lx = 0, ly = 0, queue = [], sending = false;
   ctx.fillStyle = '#000'; ctx.fillRect(0, 0, 240, 280);
@@ -1194,10 +1335,45 @@ void enterWifiSetupMode() {
     String pArr = "[";
     for (int i = 0; i < MAX_PHOTOS; i++) { pArr += (photoExists[i] ? "1" : "0"); if (i < MAX_PHOTOS - 1) pArr += ","; }
     pArr += "]";
+    String vArr = "[";
+    for (int i = 0; i < VF_MAX_SLOTS; i++) { vArr += (vfExists[i] ? "1" : "0"); if (i < VF_MAX_SLOTS - 1) vArr += ","; }
+    vArr += "]";
     String json = "{\"color\":" + String(eyeColorIdx) + ",\"sound\":" + String(soundOn ? 1 : 0) +
                   ",\"dday\":\"" + String(dStr) + "\",\"dlabel\":\"" + safeLbl +
-                  "\",\"goal\":" + String(stepGoal) + ",\"photos\":" + pArr + "}";
+                  "\",\"goal\":" + String(stepGoal) + ",\"photos\":" + pArr + ",\"videos\":" + vArr + "}";
     server.send(200, "application/json", json);
+  });
+  server.on("/upload_video", HTTP_POST, []() {
+    vfScanSlots();
+    int slot = constrain((int)server.arg("slot").toInt(), 0, VF_MAX_SLOTS - 1);
+    if (vfLoadSlot(slot)) {
+      sfxHappy();
+      server.send(200, "text/plain", "ok");
+    } else {
+      server.send(500, "text/plain", "err");
+    }
+  }, []() {
+    HTTPUpload& up = server.upload();
+    int slot = constrain((int)server.arg("slot").toInt(), 0, VF_MAX_SLOTS - 1);
+    char path[24];
+    snprintf(path, sizeof(path), "/video_%d.rpv", slot);
+    if (up.status == UPLOAD_FILE_START) {
+      vfFreeBuffer();
+      if (fsReady) uploadVideoFile = FFat.open(path, FILE_WRITE);
+    } else if (up.status == UPLOAD_FILE_WRITE) {
+      if (uploadVideoFile) uploadVideoFile.write(up.buf, up.currentSize);
+    } else if (up.status == UPLOAD_FILE_END) {
+      if (uploadVideoFile) uploadVideoFile.close();
+    }
+  });
+  server.on("/del_video", HTTP_POST, []() {
+    int slot = constrain((int)server.arg("slot").toInt(), 0, VF_MAX_SLOTS - 1);
+    char path[24];
+    snprintf(path, sizeof(path), "/video_%d.rpv", slot);
+    if (fsReady && FFat.exists(path)) FFat.remove(path);
+    vfScanSlots();
+    sfxClick();
+    server.send(200, "text/plain", "ok");
   });
   server.on("/upload_photo", HTTP_POST, []() {
     scanPhotos();
@@ -1317,6 +1493,7 @@ void openApp(AppMode m) {
   if (m == MODE_PHOTO) photoHudUntilMs = millis() + 3000;
   if (m == MODE_GAME)  mgOpenHub();
   if (m == MODE_NAV)   sendBleDrawMsg("REQ:V");
+  if (m == MODE_VIDEO) { vfHudUntilMs = millis() + 2600; if (vfPsramBuf == nullptr) vfScanSlots(); }
   applyCurrentBrightness();
   sfxClick();
 }
@@ -1352,6 +1529,10 @@ void handleTouch() {
   if (appMode == MODE_TODO)  { scHandleTodoTouch(nowTouch, tx, ty); return; }
   if (appMode == MODE_AQUARIUM || appMode == MODE_NAV) {
     naHandleTouch(nowTouch, tx, ty);
+    return;
+  }
+  if (appMode == MODE_VIDEO) {
+    vfHandleTouch(nowTouch, tx, ty);
     return;
   }
   if (appMode == MODE_WEATHER || appMode == MODE_BUS || appMode == MODE_FINDER) {
@@ -1714,6 +1895,9 @@ void drawAppIcon(int cx, int cy, uint8_t id, uint32_t col) {
     case 19:
       naDrawAppIcon(cx, cy, id, col);
       break;
+    case 20:
+      vfDrawAppIcon(cx, cy, col);
+      break;
     default:
       lwDrawExtraIcon(cx, cy, id, col);
       break;
@@ -2030,6 +2214,7 @@ void setup() {
   rsInit();
   scInit();
   naInit();
+  vfInit();
 
   tft.init(); tft.setRotation(0); tft.setBrightness(BRIGHT_ACTIVE);
   canvas.setPsram(true);   canvas.setColorDepth(16);   canvas.createSprite(240, 280);
@@ -2039,6 +2224,7 @@ void setup() {
   fsReady = FFat.begin(true);
   loadDrawing();
   scanPhotos();
+  vfScanSlots();
 
   initI2CPeripherals();
   startBLE();
@@ -2073,6 +2259,7 @@ void loop() {
   wcUpdate();
   scUpdate();
   naUpdate();
+  vfUpdate();
 
   if (appMode == MODE_PHOTO && photoSlideshow && photoCount > 1 && millis() - lastSlideMs > 5000) {
     lastSlideMs = millis();
@@ -2081,7 +2268,7 @@ void loop() {
 
   if (screenAwake && !isDimmed && !memoEditMode && !shutterCounting &&
       appMode != MODE_FLASH && !mgIsActivePlay() && !lwIsBlockingDim() &&
-      !scIsBlockingDim() && !naIsBlockingDim() &&
+      !scIsBlockingDim() && !naIsBlockingDim() && !vfIsBlockingDim() &&
       (millis() - lastActivityMs > DIM_TIMEOUT_MS)) {
     isDimmed = true;
     applyCurrentBrightness();
@@ -2132,6 +2319,7 @@ void loop() {
     case MODE_TODO:       scDrawTodoScreen(); break;
     case MODE_AQUARIUM:   naDrawAquariumScreen(frame); break;
     case MODE_NAV:        naDrawNavScreen(frame); break;
+    case MODE_VIDEO:      vfDrawScreen(); break;
     default: break;
   }
   drawCouplePopupOverlay();
@@ -2139,4 +2327,3 @@ void loop() {
   lwDrawAlarmOverlay();
   canvas.pushSprite(0, 0);
 }
-```
