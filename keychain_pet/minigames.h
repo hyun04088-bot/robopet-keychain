@@ -1,4 +1,3 @@
-```cpp
 #pragma once
 // ============================================================
 // RoboPet / DUO RING 2단계 모듈 (PixelFX + 8비트 BGM 통합판)
@@ -18,7 +17,9 @@ enum MgSubApp {
   MG_RUNNER,
   MG_SHOOTER,
   MG_SLOT,
-  MG_DICE
+  MG_DICE,
+  MG_BOSS,
+  MG_SURVIVOR
 };
 
 MgSubApp mgSub = MG_HUB;
@@ -148,6 +149,49 @@ static int mgDiceRollFrames = 0;
 static unsigned long mgDiceLastShakeMs = 0;
 static int mgPartyScores[4] = { 0, 0, 0, 0 };
 
+// 11) 픽셀 마법 보스전 (참격 · 파이어볼 · 번개 스킬 콤보)
+struct MgBossShot { float x, y, vx, vy; uint8_t kind; bool active; }; // kind 0:보스탄, 1:아군파이어볼, 2:아군검기
+static int   mgBossState    = 0; // 0:READY, 1:PLAY, 2:OVER
+static int   mgBossLv       = 1;
+static int   mgBossBestLv   = 0;
+static int   mgBossHp       = 120;
+static int   mgBossMaxHp    = 120;
+static float mgBossX        = 120.0f;
+static float mgBossVx       = 1.4f;
+static float mgBossHeroX    = 120.0f;
+static int   mgBossHeroHp   = 5;
+static unsigned long mgBossInvulnMs   = 0;
+static unsigned long mgBossStunMs     = 0;
+static unsigned long mgBossNextFireMs = 0;
+static unsigned long mgBossClearMs    = 0;
+static unsigned long mgBossOverMs     = 0;
+static unsigned long mgBossCdSlash    = 0;
+static unsigned long mgBossCdFire     = 0;
+static unsigned long mgBossCdBolt     = 0;
+static MgBossShot mgBossShots[14];
+
+// 12) 픽셀 서바이버 (360도 생존 액션 · 자동 마법탄 · 화염 오브 · 자동 낙뢰 · 노바)
+struct MgSurvMob  { float x, y, spd; int hp; uint8_t kind; bool active; }; // 0:슬라임, 1:박쥐, 2:엘리트
+struct MgSurvBolt { float x, y, vx, vy; bool active; };
+struct MgSurvGem  { float x, y; bool active; };
+static int   mgSurvState  = 0; // 0:READY, 1:PLAY, 2:OVER
+static float mgSurvPx     = 120.0f, mgSurvPy = 148.0f;
+static int   mgSurvHp     = 6;
+static int   mgSurvLv     = 1;
+static int   mgSurvXp     = 0;
+static int   mgSurvKills  = 0;
+static int   mgSurvBest   = 0;
+static int   mgSurvNova   = 0; // 0..100 노바 게이지
+static float mgSurvOrbAng = 0.0f;
+static unsigned long mgSurvInvulnMs = 0;
+static unsigned long mgSurvSpawnMs  = 0;
+static unsigned long mgSurvBoltMs   = 0;
+static unsigned long mgSurvLightMs  = 0;
+static unsigned long mgSurvOverMs   = 0;
+static MgSurvMob  mgSurvMobs[14];
+static MgSurvBolt mgSurvBolts[10];
+static MgSurvGem  mgSurvGems[16];
+
 // ============================================================
 // 게임별 BGM 자동 매핑
 // ============================================================
@@ -168,6 +212,12 @@ static void mgSyncBgm() {
       break;
     case MG_SHOOTER:
       bgmSetTrack(mgShtState == 1 ? BGM_SPACE_ACTION : BGM_NONE);
+      break;
+    case MG_BOSS:
+      bgmSetTrack(mgBossState == 1 ? BGM_BOSS_BATTLE : BGM_NONE);
+      break;
+    case MG_SURVIVOR:
+      bgmSetTrack(mgSurvState == 1 ? BGM_SPACE_ACTION : BGM_NONE);
       break;
     case MG_MAZE:
     case MG_2048:
@@ -190,6 +240,8 @@ bool mgIsActivePlay() {
   if (mgSub == MG_MAZE) return true;
   if (mgSub == MG_RUNNER && mgRunState == 1) return true;
   if (mgSub == MG_SHOOTER && mgShtState == 1) return true;
+  if (mgSub == MG_BOSS && mgBossState == 1) return true;
+  if (mgSub == MG_SURVIVOR && mgSurvState == 1) return true;
   return false;
 }
 
@@ -430,11 +482,169 @@ void mgRollDice() {
   sfxPoke();
 }
 
+// --- 11) 마법 보스전 초기화 & 스킬 시전 ---
+void mgBossSpawnStage(int lv) {
+  mgBossLv    = lv;
+  mgBossMaxHp = 100 + lv * 45;
+  mgBossHp    = mgBossMaxHp;
+  mgBossX     = 120.0f;
+  mgBossVx    = 1.15f + min(1.8f, lv * 0.22f);
+  mgBossStunMs = 0;
+  mgBossNextFireMs = millis() + 900UL;
+  for (int i = 0; i < 14; i++) mgBossShots[i].active = false;
+}
+
+void mgBossReset(bool startNow) {
+  mgBossHeroX   = 120.0f;
+  mgBossHeroHp  = 5;
+  mgBossInvulnMs = 0;
+  mgBossClearMs  = 0;
+  mgBossCdSlash  = 0;
+  mgBossCdFire   = 0;
+  mgBossCdBolt   = 0;
+  mgBossSpawnStage(1);
+  mgBossState = startNow ? 1 : 0;
+  pfxClear();
+  if (startNow) {
+    pfxMagicBurst(120, 84, 0xC084FCU);
+    sfxJump();
+  }
+  mgSyncBgm();
+}
+
+void mgBossDamage(int dmg, float hitX, float hitY, uint32_t col) {
+  if (mgBossState != 1 || mgBossClearMs > 0) return;
+  mgBossHp -= dmg;
+  if (mgBossHp <= 0) {
+    mgBossHp = 0;
+    mgBossClearMs = millis() + 1500UL;
+    pfxExplosion(mgBossX - 14, 78, 0xFEF08AU, 0xF43F5EU);
+    pfxExplosion(mgBossX + 14, 86, 0x38BDF8U, 0xC084FCU);
+    pfxMagicBurst(mgBossX, 82, 0xFACC15U);
+    pfxFlash(0xFACC15U, 3);
+    mgTamaCoins += 25;
+    mgSaveTama();
+    if (mgBossLv > mgBossBestLv) {
+      mgBossBestLv = mgBossLv;
+      prefs.putInt("g_boss", mgBossBestLv);
+    }
+    sfxCoupleAlert();
+  } else {
+    pfxSpark(hitX, hitY, col);
+    sfxScore();
+  }
+}
+
+void mgBossCastSkill(int skillIdx) {
+  if (mgBossState != 1 || mgBossClearMs > 0) return;
+  unsigned long now = millis();
+
+  if (skillIdx == 0 && now >= mgBossCdSlash) {
+    // 스킬 1: 초승달 검기 참격 (근처 적 탄막 소거 + 관통 검기 발사)
+    mgBossCdSlash = now + 850UL;
+    pfxSlash((int)mgBossHeroX, 198, 28, 0x22E8FFU);
+    queueNote(920, 32); queueNote(1320, 40);
+    for (int i = 0; i < 14; i++) {
+      if (mgBossShots[i].active && mgBossShots[i].kind == 0) {
+        if (hypotf(mgBossShots[i].x - mgBossHeroX, mgBossShots[i].y - 196.0f) < 46.0f) {
+          pfxSpark(mgBossShots[i].x, mgBossShots[i].y, 0x22E8FFU);
+          mgBossShots[i].active = false;
+        }
+      }
+    }
+    for (int i = 0; i < 14; i++) {
+      if (!mgBossShots[i].active) {
+        mgBossShots[i] = { mgBossHeroX, 184.0f, 0.0f, -6.4f, 2, true };
+        break;
+      }
+    }
+  } else if (skillIdx == 1 && now >= mgBossCdFire) {
+    // 스킬 2: 파이어볼 메테오 (보스 유도 + 대폭발)
+    mgBossCdFire = now + 1450UL;
+    pfxFireBurst(mgBossHeroX, 194.0f);
+    queueNote(540, 35); queueNote(760, 45);
+    float dx = mgBossX - mgBossHeroX;
+    float vx = constrain(dx * 0.035f, -2.4f, 2.4f);
+    for (int i = 0; i < 14; i++) {
+      if (!mgBossShots[i].active) {
+        mgBossShots[i] = { mgBossHeroX, 188.0f, vx, -5.2f, 1, true };
+        break;
+      }
+    }
+  } else if (skillIdx == 2 && now >= mgBossCdBolt) {
+    // 스킬 3: 하늘 낙뢰 번개 강타 (즉발 광역 고데미지 + 보스 0.7초 경직)
+    mgBossCdBolt = now + 3100UL;
+    pfxLightning((int)mgBossX + (int)random(-18, 19), 30, (int)mgBossX, 82, 0x38BDF8U);
+    pfxFlash(0x38BDF8U, 2);
+    mgBossStunMs = now + 700UL;
+    queueNote(1480, 28); queueNote(1040, 35); queueNote(1760, 55);
+    mgBossDamage(34, mgBossX, 82.0f, 0xFEF08AU);
+  }
+}
+
+// --- 12) 픽셀 서바이버 초기화 & 노바 발동 ---
+void mgSurvReset(bool startNow) {
+  mgSurvPx = 120.0f; mgSurvPy = 148.0f;
+  mgSurvHp = 6; mgSurvLv = 1; mgSurvXp = 0;
+  mgSurvKills = 0; mgSurvNova = 0; mgSurvOrbAng = 0.0f;
+  mgSurvInvulnMs = 0;
+  mgSurvSpawnMs  = millis();
+  mgSurvBoltMs   = millis();
+  mgSurvLightMs  = millis() + 1400UL;
+  for (int i = 0; i < 14; i++) mgSurvMobs[i].active = false;
+  for (int i = 0; i < 10; i++) mgSurvBolts[i].active = false;
+  for (int i = 0; i < 16; i++) mgSurvGems[i].active = false;
+  mgSurvState = startNow ? 1 : 0;
+  pfxClear();
+  if (startNow) {
+    pfxMagicBurst(120, 148, 0x22E8FFU);
+    sfxJump();
+  }
+  mgSyncBgm();
+}
+
+void mgSurvKillMob(int idx) {
+  float mx = mgSurvMobs[idx].x, my = mgSurvMobs[idx].y;
+  uint8_t k = mgSurvMobs[idx].kind;
+  mgSurvMobs[idx].active = false;
+  mgSurvKills++;
+  mgSurvNova = min(100, mgSurvNova + (k == 2 ? 22 : 9));
+  pfxExplosion(mx, my, (k == 2) ? 0xFACC15U : 0xFEF08AU, (k == 1) ? 0xC084FCU : 0x4ADE80U);
+  if (mgSurvKills > mgSurvBest) {
+    mgSurvBest = mgSurvKills;
+    prefs.putInt("g_surv", mgSurvBest);
+  }
+  for (int g = 0; g < 16; g++) {
+    if (!mgSurvGems[g].active) {
+      mgSurvGems[g] = { mx, my, true };
+      break;
+    }
+  }
+}
+
+void mgSurvTriggerNova() {
+  if (mgSurvState != 1 || mgSurvNova < 100) return;
+  mgSurvNova = 0;
+  pfxMagicBurst(mgSurvPx, mgSurvPy, 0xFACC15U);
+  pfxSlash((int)mgSurvPx, (int)mgSurvPy, 42, 0x22E8FFU);
+  pfxFlash(0xFACC15U, 2);
+  pfxShake(6, 4);
+  sfxCoupleAlert();
+  for (int i = 0; i < 14; i++) {
+    if (!mgSurvMobs[i].active) continue;
+    if (hypotf(mgSurvMobs[i].x - mgSurvPx, mgSurvMobs[i].y - mgSurvPy) < 92.0f) {
+      mgSurvKillMob(i);
+    }
+  }
+}
+
 void mgInit() {
   mg2048Best      = prefs.getInt("g_2048", 0);
   mgBrickBest     = prefs.getInt("g_brk", 0);
   mgRunBest       = prefs.getInt("g_run", 0);
   mgShtBest       = prefs.getInt("g_sht", 0);
+  mgBossBestLv    = prefs.getInt("g_boss", 0);
+  mgSurvBest      = prefs.getInt("g_surv", 0);
   mgTamaCoins     = prefs.getUInt("t_coin", 100);
   mgTamaLastSteps = prefs.getUInt("t_lstep", stepCount);
   mgTamaHunger    = prefs.getInt("t_hun", 80);
@@ -448,6 +658,7 @@ void mgInit() {
 
   mgFlapReset(false); mgMazeResetBall(); mg2048Reset(); mgBrickReset(false);
   mgPopResetSheet(); mgRunnerReset(false); mgShooterReset(false);
+  mgBossReset(false); mgSurvReset(false);
 }
 
 void mgOpenHub() {
@@ -787,10 +998,292 @@ void mgUpdate() {
       mgRollDice();
     }
   }
+
+  // 11) 픽셀 마법 보스전 업데이트
+  if (mgSub == MG_BOSS && mgBossState == 1) {
+    unsigned long now = millis();
+    if (mgBossClearMs > 0) {
+      if (now >= mgBossClearMs) {
+        mgBossClearMs = 0;
+        mgBossHeroHp = min(5, mgBossHeroHp + 1);
+        mgBossSpawnStage(mgBossLv + 1);
+        pfxMagicBurst(120, 82, 0x38BDF8U);
+      }
+      return;
+    }
+
+    // 기울기 보조 이동 (스킬 버튼 영역 외 드래그와 공존)
+    if (!mgTouching) {
+      mgBossHeroX = constrain(mgBossHeroX - imuAx * 5.2f, 22.0f, 218.0f);
+    }
+
+    // 보스 좌우 비행 & 탄막 패턴 (HP 50% 이하 광폭화)
+    bool enraged = (mgBossHp * 2 <= mgBossMaxHp);
+    if (now >= mgBossStunMs) {
+      mgBossX += mgBossVx * (enraged ? 1.45f : 1.0f);
+      if (mgBossX < 44.0f)  { mgBossX = 44.0f;  mgBossVx =  fabsf(mgBossVx); }
+      if (mgBossX > 196.0f) { mgBossX = 196.0f; mgBossVx = -fabsf(mgBossVx); }
+
+      if (now >= mgBossNextFireMs) {
+        unsigned long gap = (unsigned long)max(520L, (enraged ? 820L : 1180L) - (long)(mgBossLv * 65));
+        mgBossNextFireMs = now + gap;
+        int burst = enraged ? 3 : 2;
+        for (int b = 0; b < burst; b++) {
+          for (int i = 0; i < 14; i++) {
+            if (!mgBossShots[i].active) {
+              float spread = (burst == 3) ? ((b - 1) * 1.45f) : ((b == 0 ? -0.9f : 0.9f));
+              float aimVx = constrain((mgBossHeroX - mgBossX) * 0.015f + spread, -2.5f, 2.5f);
+              float vy = 2.4f + min(1.8f, mgBossLv * 0.22f);
+              mgBossShots[i] = { mgBossX, 102.0f, aimVx, vy, 0, true };
+              break;
+            }
+          }
+        }
+      }
+    }
+
+    // 투사체 이동 및 충돌
+    for (int i = 0; i < 14; i++) {
+      if (!mgBossShots[i].active) continue;
+      mgBossShots[i].x += mgBossShots[i].vx;
+      mgBossShots[i].y += mgBossShots[i].vy;
+
+      if (mgBossShots[i].kind == 1 && (random(0, 2) == 0)) {
+        pfxFireBurst(mgBossShots[i].x, mgBossShots[i].y + 4.0f);
+      }
+
+      if (mgBossShots[i].x < 6.0f || mgBossShots[i].x > 234.0f ||
+          mgBossShots[i].y < 28.0f || mgBossShots[i].y > 224.0f) {
+        mgBossShots[i].active = false;
+        continue;
+      }
+
+      if (mgBossShots[i].kind == 0) {
+        // 보스 탄막 -> 영웅 피격 판정
+        if (now >= mgBossInvulnMs && hypotf(mgBossShots[i].x - mgBossHeroX, mgBossShots[i].y - 204.0f) < 15.0f) {
+          mgBossShots[i].active = false;
+          mgBossHeroHp--;
+          mgBossInvulnMs = now + 1100UL;
+          pfxExplosion(mgBossHeroX, 204.0f, 0xFFFFFFU, 0xEF4444U);
+          pfxFlash(0xEF4444U, 3);
+          sfxCrash();
+          if (mgBossHeroHp <= 0) {
+            mgBossState = 2;
+            mgBossOverMs = now;
+            mgSyncBgm();
+            return;
+          }
+        }
+      } else {
+        // 영웅 파이어볼/검기 -> 보스 명중 판정
+        if (fabsf(mgBossShots[i].x - mgBossX) < 30.0f && fabsf(mgBossShots[i].y - 82.0f) < 22.0f) {
+          uint8_t k = mgBossShots[i].kind;
+          float hx = mgBossShots[i].x, hy = mgBossShots[i].y;
+          mgBossShots[i].active = false;
+          if (k == 1) {
+            pfxExplosion(hx, hy, 0xFEF08AU, 0xFB923CU);
+            mgBossDamage(24, hx, hy, 0xFB923CU);
+          } else {
+            mgBossDamage(15, hx, hy, 0x22E8FFU);
+          }
+        }
+      }
+    }
+  }
+
+  // 12) 픽셀 서바이버 업데이트
+  if (mgSub == MG_SURVIVOR && mgSurvState == 1) {
+    unsigned long now = millis();
+
+    // 조작: 터치 드래그 지점으로 부드럽게 추종 (미터치 시 기울기 보조)
+    if (mgTouching && mgLastY >= 34 && mgLastY <= 258) {
+      float dx = (float)mgLastX - mgSurvPx;
+      float dy = (float)mgLastY - mgSurvPy;
+      float d = hypotf(dx, dy);
+      if (d > 3.0f) {
+        float spd = min(3.4f, d * 0.28f);
+        mgSurvPx += (dx / d) * spd;
+        mgSurvPy += (dy / d) * spd;
+      }
+    } else {
+      mgSurvPx -= imuAx * 3.8f;
+      mgSurvPy += imuAy * 3.8f;
+    }
+    mgSurvPx = constrain(mgSurvPx, 16.0f, 224.0f);
+    mgSurvPy = constrain(mgSurvPy, 42.0f, 250.0f);
+
+    // 웨이브 적 스폰
+    unsigned long spawnGap = (unsigned long)max(340L, 1050L - (long)(mgSurvLv * 70) - (long)(mgSurvKills * 4));
+    if (now - mgSurvSpawnMs >= spawnGap) {
+      mgSurvSpawnMs = now;
+      for (int i = 0; i < 14; i++) {
+        if (!mgSurvMobs[i].active) {
+          int edge = (int)random(0, 4);
+          float sx = 120.0f, sy = 40.0f;
+          if (edge == 0)      { sx = (float)random(16, 224); sy = 38.0f; }
+          else if (edge == 1) { sx = (float)random(16, 224); sy = 254.0f; }
+          else if (edge == 2) { sx = 12.0f;  sy = (float)random(42, 250); }
+          else                { sx = 228.0f; sy = (float)random(42, 250); }
+          uint8_t k = 0;
+          if (mgSurvLv >= 3 && random(0, 6) == 0) k = 2;
+          else if (mgSurvLv >= 2 && random(0, 3) == 0) k = 1;
+          float mspd = (k == 1) ? 1.45f : ((k == 2) ? 0.85f : 1.05f);
+          int mhp = (k == 2) ? (3 + mgSurvLv / 2) : ((k == 1) ? 1 : (1 + mgSurvLv / 3));
+          mgSurvMobs[i] = { sx, sy, mspd, mhp, k, true };
+          break;
+        }
+      }
+    }
+
+    // 자동 무기 1: 가장 가까운 적에게 마법탄 발사
+    unsigned long boltCd = (unsigned long)max(240L, 620L - (long)(mgSurvLv * 45));
+    if (now - mgSurvBoltMs >= boltCd) {
+      int bestIdx = -1;
+      float bestD = 999.0f;
+      for (int i = 0; i < 14; i++) {
+        if (!mgSurvMobs[i].active) continue;
+        float d = hypotf(mgSurvMobs[i].x - mgSurvPx, mgSurvMobs[i].y - mgSurvPy);
+        if (d < bestD) { bestD = d; bestIdx = i; }
+      }
+      if (bestIdx >= 0) {
+        mgSurvBoltMs = now;
+        for (int b = 0; b < 10; b++) {
+          if (!mgSurvBolts[b].active) {
+            float dx = mgSurvMobs[bestIdx].x - mgSurvPx;
+            float dy = mgSurvMobs[bestIdx].y - mgSurvPy;
+            float d = max(1.0f, hypotf(dx, dy));
+            mgSurvBolts[b] = { mgSurvPx, mgSurvPy, (dx / d) * 5.6f, (dy / d) * 5.6f, true };
+            queueNote(1050, 14);
+            break;
+          }
+        }
+      }
+    }
+
+    // 자동 무기 2: 주기적 천둥 낙뢰 (Lv.1부터 가동, 레벨업 시 더 빨라짐)
+    unsigned long lightCd = (unsigned long)max(950L, 2500L - (long)(mgSurvLv * 210));
+    if (now >= mgSurvLightMs) {
+      int targetIdx = -1;
+      float bestD = 170.0f;
+      for (int i = 0; i < 14; i++) {
+        if (!mgSurvMobs[i].active) continue;
+        float d = hypotf(mgSurvMobs[i].x - mgSurvPx, mgSurvMobs[i].y - mgSurvPy);
+        if (d < bestD) { bestD = d; targetIdx = i; }
+      }
+      if (targetIdx >= 0) {
+        mgSurvLightMs = now + lightCd;
+        int tx = (int)mgSurvMobs[targetIdx].x, ty = (int)mgSurvMobs[targetIdx].y;
+        pfxLightning(tx + (int)random(-14, 15), max(32, ty - 75), tx, ty, 0x38BDF8U);
+        queueNote(1420, 22);
+        mgSurvMobs[targetIdx].hp -= 3;
+        if (mgSurvMobs[targetIdx].hp <= 0) mgSurvKillMob(targetIdx);
+      }
+    }
+
+    // 자동 무기 3: 화염 궤도 오브 회전 (Lv.1=1개, Lv.2=2개, Lv.4=3개, Lv.6+=4개)
+    mgSurvOrbAng += 0.13f;
+    int orbCnt = (mgSurvLv >= 6) ? 4 : ((mgSurvLv >= 4) ? 3 : ((mgSurvLv >= 2) ? 2 : 1));
+    float orbR = 28.0f;
+
+    // 마법탄 이동 & 적 피격
+    for (int b = 0; b < 10; b++) {
+      if (!mgSurvBolts[b].active) continue;
+      mgSurvBolts[b].x += mgSurvBolts[b].vx;
+      mgSurvBolts[b].y += mgSurvBolts[b].vy;
+      if (mgSurvBolts[b].x < 6.0f || mgSurvBolts[b].x > 234.0f ||
+          mgSurvBolts[b].y < 34.0f || mgSurvBolts[b].y > 260.0f) {
+        mgSurvBolts[b].active = false;
+        continue;
+      }
+      for (int m = 0; m < 14; m++) {
+        if (!mgSurvMobs[m].active) continue;
+        if (hypotf(mgSurvBolts[b].x - mgSurvMobs[m].x, mgSurvBolts[b].y - mgSurvMobs[m].y) < 12.0f) {
+          mgSurvBolts[b].active = false;
+          mgSurvMobs[m].hp--;
+          if (mgSurvMobs[m].hp <= 0) mgSurvKillMob(m);
+          else pfxSpark(mgSurvMobs[m].x, mgSurvMobs[m].y, 0x38BDF8U);
+          break;
+        }
+      }
+    }
+
+    // 적 추적 이동 & 화염 오브 / 플레이어 충돌
+    for (int m = 0; m < 14; m++) {
+      if (!mgSurvMobs[m].active) continue;
+      float dx = mgSurvPx - mgSurvMobs[m].x;
+      float dy = mgSurvPy - mgSurvMobs[m].y;
+      float d = max(1.0f, hypotf(dx, dy));
+      mgSurvMobs[m].x += (dx / d) * mgSurvMobs[m].spd;
+      mgSurvMobs[m].y += (dy / d) * mgSurvMobs[m].spd;
+
+      // 화염 오브 충돌
+      bool hitOrb = false;
+      for (int o = 0; o < orbCnt; o++) {
+        float oa = mgSurvOrbAng + o * (6.28318f / orbCnt);
+        float ox = mgSurvPx + cosf(oa) * orbR;
+        float oy = mgSurvPy + sinf(oa) * orbR;
+        if (hypotf(ox - mgSurvMobs[m].x, oy - mgSurvMobs[m].y) < 13.0f) {
+          mgSurvMobs[m].hp -= 2;
+          hitOrb = true;
+          if (mgSurvMobs[m].hp <= 0) mgSurvKillMob(m);
+          else pfxFireBurst(mgSurvMobs[m].x, mgSurvMobs[m].y);
+          break;
+        }
+      }
+      if (hitOrb && !mgSurvMobs[m].active) continue;
+
+      // 플레이어 피격
+      if (d < 13.0f && now >= mgSurvInvulnMs) {
+        mgSurvHp--;
+        mgSurvInvulnMs = now + 950UL;
+        pfxExplosion(mgSurvPx, mgSurvPy, 0xFFFFFFU, 0xFB7185U);
+        pfxFlash(0xEF4444U, 3);
+        sfxCrash();
+        if (mgSurvHp <= 0) {
+          mgSurvState = 2;
+          mgSurvOverMs = now;
+          uint32_t reward = (uint32_t)(mgSurvKills / 4);
+          if (reward > 0) { mgTamaCoins += reward; mgSaveTama(); }
+          mgSyncBgm();
+          return;
+        }
+      }
+    }
+
+    // XP 보석 자석 흡수 & 레벨업
+    for (int g = 0; g < 16; g++) {
+      if (!mgSurvGems[g].active) continue;
+      float dx = mgSurvPx - mgSurvGems[g].x;
+      float dy = mgSurvPy - mgSurvGems[g].y;
+      float d = hypotf(dx, dy);
+      if (d < 46.0f && d > 1.0f) {
+        mgSurvGems[g].x += (dx / d) * 3.6f;
+        mgSurvGems[g].y += (dy / d) * 3.6f;
+      }
+      if (d < 12.0f) {
+        mgSurvGems[g].active = false;
+        mgSurvXp++;
+        int needXp = 4 + mgSurvLv * 3;
+        if (mgSurvXp >= needXp) {
+          mgSurvXp -= needXp;
+          mgSurvLv++;
+          mgSurvHp = min(6, mgSurvHp + 1);
+          pfxMagicBurst(mgSurvPx, mgSurvPy, 0x4ADE80U);
+          pfxFlash(0x4ADE80U, 2);
+          sfxHappy();
+        } else {
+          queueNote(1280, 12);
+        }
+      }
+    }
+  }
 }
 
 void mgHandleTouch(bool nowTouch, int tx, int ty) {
   if (mgSub == MG_BRICK && mgBrickState == 1 && nowTouch) mgPaddleX = constrain((float)tx, 36.0f, 204.0f);
+  if (mgSub == MG_BOSS && mgBossState == 1 && nowTouch && ty >= 110 && ty <= 220) {
+    mgBossHeroX = constrain((float)tx, 22.0f, 218.0f);
+  }
   if (mgSub == MG_POPIT && nowTouch && ty >= 44 && ty <= 240) mgTryPopAt(tx, ty);
   if (mgSub == MG_RUNNER && mgRunState == 1) mgRunDuck = nowTouch;
 
@@ -808,6 +1301,11 @@ void mgHandleTouch(bool nowTouch, int tx, int ty) {
       sfxJump();
     }
     if (mgSub == MG_SHOOTER && mgShtState == 1) { mgShooterFire(); }
+    if (mgSub == MG_BOSS && mgBossState == 1 && ty >= 224) {
+      if (tx < 85) mgBossCastSkill(0);
+      else if (tx < 156) mgBossCastSkill(1);
+      else mgBossCastSkill(2);
+    }
   } else if (nowTouch && mgTouching) {
     mgLastX = tx; mgLastY = ty;
   } else if (!nowTouch && mgTouching) {
@@ -848,19 +1346,21 @@ void mgHandleTouch(bool nowTouch, int tx, int ty) {
         int col = (mgLastX >= 120) ? 1 : 0;
         int row = constrain((mgLastY - 38) / 72, 0, 2);
         int idx = mgHubPage * 6 + row * 2 + col;
-        if (idx < 10) {
+        if (idx < 12) {
           sfxClick();
           pfxClear();
-          if (idx == 0)      { mgSub = MG_FLAPPY;  mgFlapReset(false); }
-          else if (idx == 1) { mgSub = MG_MAZE;    mgMazeResetBall(); }
-          else if (idx == 2) { mgSub = MG_2048;    }
-          else if (idx == 3) { mgSub = MG_BRICK;   mgBrickReset(false); }
-          else if (idx == 4) { mgSub = MG_TAMA;    mgTamaSyncSteps(); }
-          else if (idx == 5) { mgSub = MG_POPIT;   }
-          else if (idx == 6) { mgSub = MG_RUNNER;  mgRunnerReset(false); }
-          else if (idx == 7) { mgSub = MG_SHOOTER; mgShooterReset(false); }
-          else if (idx == 8) { mgSub = MG_SLOT;    mgTamaSyncSteps(); }
-          else if (idx == 9) { mgSub = MG_DICE;    }
+          if (idx == 0)      { mgSub = MG_FLAPPY;   mgFlapReset(false); }
+          else if (idx == 1) { mgSub = MG_MAZE;     mgMazeResetBall(); }
+          else if (idx == 2) { mgSub = MG_2048;     }
+          else if (idx == 3) { mgSub = MG_BRICK;    mgBrickReset(false); }
+          else if (idx == 4) { mgSub = MG_TAMA;     mgTamaSyncSteps(); }
+          else if (idx == 5) { mgSub = MG_POPIT;    }
+          else if (idx == 6) { mgSub = MG_RUNNER;   mgRunnerReset(false); }
+          else if (idx == 7) { mgSub = MG_SHOOTER;  mgShooterReset(false); }
+          else if (idx == 8) { mgSub = MG_SLOT;     mgTamaSyncSteps(); }
+          else if (idx == 9) { mgSub = MG_DICE;     }
+          else if (idx == 10){ mgSub = MG_BOSS;     mgBossReset(false); }
+          else if (idx == 11){ mgSub = MG_SURVIVOR; mgSurvReset(false); }
           mgSyncBgm();
         }
       }
@@ -970,6 +1470,16 @@ void mgHandleTouch(bool nowTouch, int tx, int ty) {
           sfxSwipe();
         }
       }
+    } else if (mgSub == MG_BOSS && isTap) {
+      if (mgBossState == 0 || (mgBossState == 2 && millis() - mgBossOverMs > 450UL)) {
+        mgBossReset(true);
+      }
+    } else if (mgSub == MG_SURVIVOR && isTap) {
+      if (mgSurvState == 0 || (mgSurvState == 2 && millis() - mgSurvOverMs > 450UL)) {
+        mgSurvReset(true);
+      } else if (mgSurvState == 1 && mgSurvNova >= 100) {
+        mgSurvTriggerNova();
+      }
     }
   }
 }
@@ -992,22 +1502,22 @@ void mgDrawHub() {
   canvas.setTextColor(TFT_WHITE);
   canvas.drawString(bgmOn ? "BGM ON" : "BGM OFF", 184, 17);
 
-  const char* names[10] = {
+  const char* names[12] = {
     "플래피로보", "구슬 미로", "2048 퍼즐", "벽돌 깨기", "다마고치", "무한뽁뽁이",
-    "로보 러너",  "우주 슈팅", "슬롯머신",  "주사위·점수"
+    "로보 러너",  "우주 슈팅", "슬롯머신",  "주사위·점수", "마법 보스전", "서바이버"
   };
-  const char* subs[10] = {
+  const char* subs[12] = {
     "터치 점프", "기울기센서", "숫자 합치기", "드래그 반사", "걸음 코인", "스트레스해소",
-    "점프·숙이기", "기울기레이저", "5C 잭팟", "D4~D20·4인"
+    "점프·숙이기", "기울기레이저", "5C 잭팟", "D4~D20·4인", "번개·화염콤보", "360도 생존"
   };
-  const uint32_t cols[10] = {
+  const uint32_t cols[12] = {
     0x38BDF8U, 0xFB923CU, 0xFACC15U, 0xFB7185U, 0x4ADE80U, 0xC084FCU,
-    0x22E8FFU, 0xF43F5EU, 0xFACC15U, 0x34D399U
+    0x22E8FFU, 0xF43F5EU, 0xFACC15U, 0x34D399U, 0xF97316U, 0x38BDF8U
   };
 
   for (int i = 0; i < 6; i++) {
     int idx = mgHubPage * 6 + i;
-    if (idx >= 10) continue;
+    if (idx >= 12) continue;
     int col = i % 2, row = i / 2;
     int bx = 18 + col * 106, by = 38 + row * 72;
     canvas.fillRoundRect(bx, by, 98, 64, 16, 0x151D2EU);
@@ -1485,20 +1995,265 @@ void mgDrawDice() {
   }
 }
 
+// ------------------------------------------------------------
+// 11) 픽셀 마법 보스전 렌더러
+// ------------------------------------------------------------
+void mgDrawBoss(uint32_t frame) {
+  int sx = pfxGetShakeX(), sy = pfxGetShakeY();
+  canvas.fillScreen(0x060712U);
+
+  // 배경 별빛
+  for (int i = 0; i < 10; i++) {
+    canvas.fillRect((i * 43 + 11) % 240, (i * 29 + 34) % 220, 2, 2, 0x1E293BU);
+  }
+
+  // 상단 보스 체력 바 & 영웅 하트
+  if (mgBossState == 1) {
+    char lvBuf[24];
+    snprintf(lvBuf, sizeof(lvBuf), "BOSS Lv.%d   ♥%d", mgBossLv, mgBossHeroHp);
+    canvas.setFont(&lgfx::fonts::Font0);
+    canvas.setTextDatum(TC_DATUM);
+    canvas.setTextColor(0xFACC15U);
+    canvas.drawString(lvBuf, 120, 10);
+
+    canvas.fillRoundRect(22, 24, 196, 10, 4, 0x1E293BU);
+    int hpW = (mgBossMaxHp > 0) ? ((mgBossHp * 192) / mgBossMaxHp) : 0;
+    uint32_t hpCol = (mgBossHp * 2 <= mgBossMaxHp) ? 0xEF4444U : 0xC084FCU;
+    if (hpW > 0) canvas.fillRoundRect(24, 26, max(4, hpW), 6, 3, hpCol);
+  }
+
+  // 거대 픽셀 드래곤 보스 본체
+  bool enraged = (mgBossHp * 2 <= mgBossMaxHp);
+  bool stunned = (millis() < mgBossStunMs);
+  int bx = (int)mgBossX + sx;
+  int by = 82 + (int)(sinf(frame * 0.14f) * 4.0f) + sy;
+  int wing = (int)(sinf(frame * 0.25f) * 8.0f);
+  uint32_t bCol = stunned ? 0x38BDF8U : (enraged ? 0xE11D48U : 0x9333EAU);
+  uint32_t hornCol = enraged ? 0xFACC15U : 0xFB7185U;
+
+  // 날개
+  canvas.fillTriangle(bx - 16, by, bx - 44, by - 14 + wing, bx - 36, by + 12, bCol);
+  canvas.fillTriangle(bx + 16, by, bx + 44, by - 14 + wing, bx + 36, by + 12, bCol);
+  // 머리 & 뿔
+  canvas.fillRoundRect(bx - 22, by - 16, 44, 32, 8, 0x1E1B4BU);
+  canvas.drawRoundRect(bx - 22, by - 16, 44, 32, 8, bCol);
+  canvas.fillTriangle(bx - 16, by - 16, bx - 22, by - 28, bx - 8, by - 16, hornCol);
+  canvas.fillTriangle(bx + 16, by - 16, bx + 22, by - 28, bx + 8, by - 16, hornCol);
+  // 빛나는 보스 눈
+  canvas.fillRect(bx - 12, by - 5, 7, 6, enraged ? 0xFEF08AU : 0xFB7185U);
+  canvas.fillRect(bx + 5,  by - 5, 7, 6, enraged ? 0xFEF08AU : 0xFB7185U);
+
+  // 투사체 (보스 탄막 / 아군 파이어볼 / 아군 검기)
+  for (int i = 0; i < 14; i++) {
+    if (!mgBossShots[i].active) continue;
+    int px = (int)mgBossShots[i].x + sx, py = (int)mgBossShots[i].y + sy;
+    if (mgBossShots[i].kind == 0) {
+      canvas.fillCircle(px, py, 5, 0xFB7185U);
+      canvas.fillCircle(px, py, 2, 0xFEF08AU);
+    } else if (mgBossShots[i].kind == 1) {
+      canvas.fillCircle(px, py, 7, 0xFB923CU);
+      canvas.fillCircle(px, py, 4, 0xFEF08AU);
+    } else {
+      canvas.fillArc(px, py + 6, 15, 11, 210, 330, 0x22E8FFU);
+    }
+  }
+
+  // 플레이어 마법 기사 (무적 중 깜빡임)
+  bool showHero = (millis() >= mgBossInvulnMs) || ((frame / 3) % 2 == 0);
+  if (showHero) {
+    int hx = (int)mgBossHeroX + sx, hy = 204 + sy;
+    uint32_t hCol = EYE_COLORS[eyeColorIdx];
+    canvas.fillTriangle(hx, hy - 14, hx - 12, hy + 10, hx + 12, hy + 10, hCol);
+    canvas.fillRoundRect(hx - 6, hy - 6, 12, 8, 3, 0x0F172AU);
+    canvas.fillRect(hx - 4, hy - 4, 3, 3, 0xFFFFFFU);
+    canvas.fillRect(hx + 1, hy - 4, 3, 3, 0xFFFFFFU);
+  }
+
+  // 하단 3대 PixelFX 스킬 버튼 (플레이 중)
+  if (mgBossState == 1) {
+    unsigned long now = millis();
+    const char* sLbl[3] = { "참격", "파이어", "번개" };
+    const uint32_t sCol[3] = { 0x0284C7U, 0xEA580CU, 0xCA8A04U };
+    unsigned long cds[3] = { mgBossCdSlash, mgBossCdFire, mgBossCdBolt };
+    for (int i = 0; i < 3; i++) {
+      int kx = 14 + i * 72;
+      bool ready = (now >= cds[i]);
+      canvas.fillRoundRect(kx, 228, 68, 36, 11, ready ? sCol[i] : 0x1E293BU);
+      canvas.drawRoundRect(kx, 228, 68, 36, 11, ready ? 0xFFFFFFU : 0x334155U);
+      canvas.setFont(&lgfx::fonts::efontKR_12);
+      canvas.setTextDatum(MC_DATUM);
+      canvas.setTextColor(ready ? TFT_WHITE : 0x64748BU);
+      if (ready) {
+        canvas.drawString(sLbl[i], kx + 34, 246);
+      } else {
+        char cdTxt[12];
+        snprintf(cdTxt, sizeof(cdTxt), "%.1fs", (float)(cds[i] - now) / 1000.0f);
+        canvas.drawString(cdTxt, kx + 34, 246);
+      }
+    }
+    if (mgBossClearMs > 0) {
+      canvas.fillRoundRect(34, 124, 172, 48, 16, 0x16A34AU);
+      canvas.setFont(&lgfx::fonts::efontKR_16);
+      canvas.setTextDatum(MC_DATUM);
+      canvas.setTextColor(TFT_WHITE);
+      canvas.drawString("보스 격파! +25C", 120, 148);
+    }
+  } else if (mgBossState == 0) {
+    mgDrawBackChip("<허브");
+    canvas.setFont(&lgfx::fonts::efontKR_16); canvas.setTextDatum(TC_DATUM); canvas.setTextColor(0xF97316U);
+    canvas.drawString("픽셀 마법 보스전", 120, 120);
+    char bStr[28]; snprintf(bStr, sizeof(bStr), "최고 격파: Lv.%d", mgBossBestLv);
+    canvas.setTextColor(0xFACC15U); canvas.drawString(bStr, 120, 144);
+    canvas.setFont(&lgfx::fonts::efontKR_12); canvas.setTextColor(0x94A3B8U);
+    canvas.drawString("드래그/기울기 회피 · 3종 마법콤보", 120, 170);
+    canvas.fillRoundRect(46, 206, 148, 36, 18, 0xEA580CU);
+    canvas.setFont(&lgfx::fonts::efontKR_16); canvas.setTextColor(TFT_WHITE);
+    canvas.drawString("터치해서 전투 시작!", 120, 224);
+  } else {
+    mgDrawBackChip("<허브");
+    canvas.fillRoundRect(34, 96, 172, 118, 16, 0x0F172AU);
+    canvas.drawRoundRect(34, 96, 172, 118, 16, 0xFB7185U);
+    canvas.setFont(&lgfx::fonts::Font4); canvas.setTextDatum(TC_DATUM); canvas.setTextColor(0xFB7185U);
+    canvas.drawString("DEFEATED", 120, 110);
+    char sStr[32]; snprintf(sStr, sizeof(sStr), "도달 Lv.%d / 최고 Lv.%d", mgBossLv, mgBossBestLv);
+    canvas.setFont(&lgfx::fonts::efontKR_12); canvas.setTextColor(TFT_WHITE);
+    canvas.drawString(sStr, 120, 148);
+    canvas.fillRoundRect(56, 172, 128, 28, 14, 0x16A34AU);
+    canvas.setFont(&lgfx::fonts::efontKR_16); canvas.drawString("터치로 재도전", 120, 186);
+  }
+}
+
+// ------------------------------------------------------------
+// 12) 픽셀 서바이버 렌더러 (360° 생존 액션)
+// ------------------------------------------------------------
+void mgDrawSurvivor(uint32_t frame) {
+  int sx = pfxGetShakeX(), sy = pfxGetShakeY();
+  canvas.fillScreen(0x060A12U);
+
+  // 아레나 미세 도트 그리드
+  for (int gy = 48; gy < 252; gy += 28) canvas.drawFastHLine(12, gy, 216, 0x0F172AU);
+  for (int gx = 28; gx < 224; gx += 28) canvas.drawFastVLine(gx, 36, 220, 0x0F172AU);
+
+  // XP 보석
+  for (int g = 0; g < 16; g++) {
+    if (!mgSurvGems[g].active) continue;
+    int gx = (int)mgSurvGems[g].x + sx, gy = (int)mgSurvGems[g].y + sy;
+    canvas.fillRect(gx - 2, gy - 2, 5, 5, 0x38BDF8U);
+    canvas.fillRect(gx - 1, gy - 1, 2, 2, 0xE0F2FEU);
+  }
+
+  // 적 웨이브
+  for (int m = 0; m < 14; m++) {
+    if (!mgSurvMobs[m].active) continue;
+    int mx = (int)mgSurvMobs[m].x + sx, my = (int)mgSurvMobs[m].y + sy;
+    uint8_t k = mgSurvMobs[m].kind;
+    if (k == 0) {
+      canvas.fillRoundRect(mx - 6, my - 5, 12, 10, 4, 0x4ADE80U);
+      canvas.fillRect(mx - 3, my - 2, 2, 2, TFT_BLACK);
+      canvas.fillRect(mx + 1, my - 2, 2, 2, TFT_BLACK);
+    } else if (k == 1) {
+      int fl = ((frame / 3) % 2 == 0) ? -3 : 3;
+      canvas.fillCircle(mx, my, 5, 0xC084FCU);
+      canvas.drawLine(mx - 9, my + fl, mx + 9, my + fl, 0xE879F9U);
+    } else {
+      canvas.fillRoundRect(mx - 8, my - 8, 16, 16, 4, 0xEF4444U);
+      canvas.drawRoundRect(mx - 8, my - 8, 16, 16, 4, 0xFACC15U);
+      canvas.fillRect(mx - 4, my - 3, 3, 3, 0xFEF08AU);
+      canvas.fillRect(mx + 1, my - 3, 3, 3, 0xFEF08AU);
+    }
+  }
+
+  // 자동 마법탄
+  for (int b = 0; b < 10; b++) {
+    if (!mgSurvBolts[b].active) continue;
+    canvas.fillCircle((int)mgSurvBolts[b].x + sx, (int)mgSurvBolts[b].y + sy, 3, 0xFEF08AU);
+  }
+
+  // 화염 궤도 오브
+  if (mgSurvState == 1) {
+    int orbCnt = (mgSurvLv >= 6) ? 4 : ((mgSurvLv >= 4) ? 3 : ((mgSurvLv >= 2) ? 2 : 1));
+    for (int o = 0; o < orbCnt; o++) {
+      float oa = mgSurvOrbAng + o * (6.28318f / orbCnt);
+      int ox = (int)(mgSurvPx + cosf(oa) * 28.0f) + sx;
+      int oy = (int)(mgSurvPy + sinf(oa) * 28.0f) + sy;
+      canvas.fillCircle(ox, oy, 5, 0xFB923CU);
+      canvas.fillCircle(ox, oy, 2, 0xFEF08AU);
+    }
+  }
+
+  // 플레이어 영웅
+  bool showP = (millis() >= mgSurvInvulnMs) || ((frame / 3) % 2 == 0);
+  if (showP) {
+    int px = (int)mgSurvPx + sx, py = (int)mgSurvPy + sy;
+    uint32_t pCol = EYE_COLORS[eyeColorIdx];
+    canvas.fillCircle(px, py, 8, pCol);
+    canvas.drawCircle(px, py, 9, TFT_WHITE);
+    canvas.fillRect(px - 3, py - 2, 2, 3, 0x090D18U);
+    canvas.fillRect(px + 1, py - 2, 2, 3, 0x090D18U);
+  }
+
+  if (mgSurvState == 1) {
+    // 상단 HUD (Lv / 처치수 / HP)
+    char hud[32];
+    snprintf(hud, sizeof(hud), "Lv.%d  K:%d  ♥%d", mgSurvLv, mgSurvKills, mgSurvHp);
+    canvas.setFont(&lgfx::fonts::Font2); canvas.setTextDatum(TC_DATUM); canvas.setTextColor(0xFACC15U);
+    canvas.drawString(hud, 120, 10);
+
+    // 하단 XP 바 & 노바 준비 배지
+    int needXp = 4 + mgSurvLv * 3;
+    int xpW = min(196, (mgSurvXp * 196) / max(1, needXp));
+    canvas.fillRoundRect(22, 260, 196, 8, 4, 0x1E293BU);
+    if (xpW > 0) canvas.fillRoundRect(22, 260, max(4, xpW), 8, 4, 0x4ADE80U);
+
+    if (mgSurvNova >= 100) {
+      bool pulse = ((frame / 6) % 2 == 0);
+      canvas.fillRoundRect(54, 232, 132, 22, 11, pulse ? 0xFACC15U : 0xEA580CU);
+      canvas.setFont(&lgfx::fonts::efontKR_12); canvas.setTextDatum(MC_DATUM);
+      canvas.setTextColor(pulse ? TFT_BLACK : TFT_WHITE);
+      canvas.drawString("탭: 노바 대폭발!", 120, 243);
+    }
+  } else if (mgSurvState == 0) {
+    mgDrawBackChip("<허브");
+    canvas.setFont(&lgfx::fonts::efontKR_16); canvas.setTextDatum(TC_DATUM); canvas.setTextColor(0x38BDF8U);
+    canvas.drawString("픽셀 서바이버", 120, 62);
+    char bStr[28]; snprintf(bStr, sizeof(bStr), "최고 처치: %d", mgSurvBest);
+    canvas.setTextColor(0xFACC15U); canvas.drawString(bStr, 120, 86);
+    canvas.setFont(&lgfx::fonts::efontKR_12); canvas.setTextColor(0x94A3B8U);
+    canvas.drawString("드래그로 360도 회피!", 120, 118);
+    canvas.drawString("자동 마법탄·화염오브·낙뢰 성장", 120, 136);
+    canvas.fillRoundRect(46, 174, 148, 36, 18, 0x0284C7U);
+    canvas.setFont(&lgfx::fonts::efontKR_16); canvas.setTextColor(TFT_WHITE);
+    canvas.drawString("터치해서 생존 시작!", 120, 192);
+  } else {
+    mgDrawBackChip("<허브");
+    canvas.fillRoundRect(34, 78, 172, 124, 16, 0x0F172AU);
+    canvas.drawRoundRect(34, 78, 172, 124, 16, 0xFB7185U);
+    canvas.setFont(&lgfx::fonts::Font4); canvas.setTextDatum(TC_DATUM); canvas.setTextColor(0xFB7185U);
+    canvas.drawString("GAME OVER", 120, 92);
+    char sStr[32]; snprintf(sStr, sizeof(sStr), "처치 %d / 최고 %d", mgSurvKills, mgSurvBest);
+    canvas.setFont(&lgfx::fonts::efontKR_12); canvas.setTextColor(TFT_WHITE);
+    canvas.drawString(sStr, 120, 132);
+    canvas.fillRoundRect(56, 158, 128, 28, 14, 0x16A34AU);
+    canvas.setFont(&lgfx::fonts::efontKR_16); canvas.drawString("터치로 재도전", 120, 172);
+  }
+}
+
 void mgDraw(uint32_t frame) {
   switch (mgSub) {
-    case MG_HUB:     mgDrawHub(); break;
-    case MG_FLAPPY:  mgDrawFlappy(frame); break;
-    case MG_MAZE:    mgDrawMaze(); break;
-    case MG_2048:    mgDraw2048(); break;
-    case MG_BRICK:   mgDrawBrick(); break;
-    case MG_TAMA:    mgDrawTama(frame); break;
-    case MG_POPIT:   mgDrawPopIt(); break;
-    case MG_RUNNER:  mgDrawRunner(frame); break;
-    case MG_SHOOTER: mgDrawShooter(frame); break;
-    case MG_SLOT:    mgDrawSlot(); break;
-    case MG_DICE:    mgDrawDice(); break;
+    case MG_HUB:      mgDrawHub(); break;
+    case MG_FLAPPY:   mgDrawFlappy(frame); break;
+    case MG_MAZE:     mgDrawMaze(); break;
+    case MG_2048:     mgDraw2048(); break;
+    case MG_BRICK:    mgDrawBrick(); break;
+    case MG_TAMA:     mgDrawTama(frame); break;
+    case MG_POPIT:    mgDrawPopIt(); break;
+    case MG_RUNNER:   mgDrawRunner(frame); break;
+    case MG_SHOOTER:  mgDrawShooter(frame); break;
+    case MG_SLOT:     mgDrawSlot(); break;
+    case MG_DICE:     mgDrawDice(); break;
+    case MG_BOSS:     mgDrawBoss(frame); break;
+    case MG_SURVIVOR: mgDrawSurvivor(frame); break;
   }
-  // 모든 게임 화면 최상단에 PixelFX 이펙트(폭발·스파크·링·플래시) 오버레이
+  // 모든 게임 화면 최상단에 PixelFX 이펙트(폭발·스파크·번개·참격·링·플래시) 오버레이
   pfxDraw();
 }
