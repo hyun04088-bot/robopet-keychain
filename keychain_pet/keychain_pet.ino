@@ -118,9 +118,7 @@ File uploadPhotoFile;
 File uploadVideoFile;
 
 // ============================================================
-// 3. 전체 21개 앱 목록 & 상태 변수
-// ============================================================
-// 3. 전체 20개 앱 목록 & 상태 변수
+// 3. 전체 22개 앱 목록 (4대 목차 페이지) & 상태 변수
 // ============================================================
 const uint32_t EYE_COLORS[6] = {
   0x22E8FF, 0x4ADE80, 0xFB7185, 0xFACC15, 0xC084FC, 0xF8FAFC
@@ -154,6 +152,7 @@ enum AppMode {
   MODE_AQUARIUM,
   MODE_NAV,
   MODE_VIDEO,
+  MODE_FEED,
   MODE_WIFI_SETUP
 };
 enum Mood { MOOD_NORMAL = 0, MOOD_HAPPY, MOOD_DIZZY, MOOD_SURPRISED, MOOD_GRUMPY };
@@ -165,34 +164,35 @@ struct AppItem {
   uint8_t iconId;
 };
 
-static const int TOTAL_LAUNCHER_APPS = 21;
+static const int TOTAL_LAUNCHER_APPS = 22;
 static const int LAUNCHER_PAGES = 4;
 
 static const AppItem LAUNCHER_APPS[TOTAL_LAUNCHER_APPS] = {
-  // Page 1 (캐릭터 & 커플 메인)
+  // Page 1 (01 커플 · 캐릭터)
   { MODE_PET,        "로봇 펫",    0x22E8FF, 0 },
   { MODE_CAT,        "도트·창가냥", 0x5EF9F2, 16 },
   { MODE_CLOCK,      "시계·타이머", 0xFB7185, 1 },
   { MODE_PHOTO,      "포토 앨범",  0xEC4899, 2 },
   { MODE_COUPLE_MSG, "커플 톡톡",  0xF43F5E, 3 },
   { MODE_MEMO,       "커플메모장", 0xFACC15, 4 },
-  // Page 2 (리모컨 & 도구 & 10-in-1 오락실)
+  // Page 2 (02 오락실 · 리모컨)
   { MODE_MUSIC,      "유튜브뮤직", 0xEF4444, 5 },
   { MODE_SHUTTER,    "셀카 셔터",  0x38BDF8, 6 },
   { MODE_SHORTS,     "쇼츠리모컨", 0xFB923C, 7 },
   { MODE_STEP,       "만보기",     0x4ADE80, 8 },
   { MODE_GAME,       "미니오락실", 0xC084FC, 9 },
   { MODE_CALC,       "계산기",     0x60A5FA, 10 },
-  // Page 3 (실시간 위젯 & 할일 & 아쿠아리움)
+  // Page 3 (03 일상 · 스마트)
   { MODE_FLASH,      "후레쉬",     0xFDE047, 11 },
   { MODE_WEATHER,    "날씨/온도",  0x38BDF8, 12 },
   { MODE_BUS,        "버스 알림",  0x4ADE80, 13 },
   { MODE_FINDER,     "폰·이어폰",  0xFB7185, 14 },
   { MODE_TODO,       "할일체크",   0x34D399, 17 },
   { MODE_AQUARIUM,   "아쿠아리움", 0x22D3EE, 18 },
-  // Page 4 (나침반 길찾기 & 미니영상 & 설정)
-  { MODE_NAV,        "나침반내비", 0x22C55E, 19 },
+  // Page 4 (04 감성피드 · 내비)
+  { MODE_FEED,       "감성 짤피드", 0x38BDF8, 21 },
   { MODE_VIDEO,      "미니 영상",  0xF472B6, 20 },
+  { MODE_NAV,        "나침반내비", 0x22C55E, 19 },
   { MODE_WIFI_SETUP, "Wi-Fi설정",  0x94A3B8, 15 }
 };
 
@@ -302,9 +302,9 @@ bool isPlaying = true, isMuted = false;
 float marqueeX = 0;
 int btnFlash[6] = {0, 0, 0, 0, 0, 0};
 
-// BLE 스레드 안전 수신 큐
+// BLE 스레드 안전 수신 큐 (1,000+ 짤피드 청크 고속 수신을 위해 32슬롯)
 portMUX_TYPE bleMux = portMUX_INITIALIZER_UNLOCKED;
-static const int BLE_DRAW_Q_LEN = 16;
+static const int BLE_DRAW_Q_LEN = 32;
 char bleDrawQueue[BLE_DRAW_Q_LEN][256];
 volatile int drawQHead = 0, drawQTail = 0;
 char bleMediaPending[160];
@@ -371,7 +371,7 @@ void sfxCrash()       { queueNote(240, 85); queueNote(150, 150); }
 void sfxShutter()     { queueNote(1400, 25); queueNote(0, 15); queueNote(1800, 35); }
 
 // ============================================================
-// 5. RTC(PCF85063) & 디데이
+// 5. RTC(PCF85063) & 디데이 날짜 계산
 // ============================================================
 uint8_t bcd2dec(uint8_t v) { return ((v >> 4) * 10) + (v & 0x0F); }
 uint8_t dec2bcd(uint8_t v) { return ((v / 10) << 4) | (v % 10); }
@@ -535,7 +535,7 @@ void stepPhoto(int dir) {
 }
 
 // ============================================================
-// 7. BLE HID (미디어/볼륨/셔터 + 마우스 쇼츠 리모컨) & 앱 브릿지
+// 7. BLE HID (미디어/볼륨/셔터 + 마우스 쇼츠 리모컨) & 커플 브릿지
 // ============================================================
 BLEHIDDevice* hid = nullptr;
 BLECharacteristic* inputMedia = nullptr;
@@ -745,6 +745,7 @@ void pollIMU() {
   imuAy = ay / 4096.0f;
   float mag = sqrtf(imuAx * imuAx + imuAy * imuAy + (az / 4096.0f) * (az / 4096.0f));
 
+  // 상시 만보기
   stepAvgMag = stepAvgMag * 0.90f + mag * 0.10f;
   float dyn = mag - stepAvgMag;
   if (dyn < 0.08f) stepArmed = true;
@@ -760,6 +761,7 @@ void pollIMU() {
     if (lastStepYday != nowTm.tm_yday) { lastStepYday = nowTm.tm_yday; prefs.putInt("st_day", lastStepYday); }
   }
 
+  // 로봇 펫 모드에서만 흔들기 어지러움 발동
   if (appMode == MODE_PET && fabsf(mag - 1.0f) > 1.35f && millis() - lastShakeMs > 1800) {
     lastShakeMs = millis();
     markActivity();
@@ -864,11 +866,12 @@ void updateShutterTimer() {
 }
 
 // ============================================================
-// 9. 상단 상태바 전방 선언 & 모든 모듈 포함
+// 9. 전방 선언 & 9개 확장 모듈 전체 포함
 // ============================================================
 void drawStatusBar(bool showBackBtn);
 void enterWifiSetupMode();
 
+#include "pixelfx_bgm.h"
 #include "minigames.h"
 #include "live_widgets.h"
 #include "window_cat.h"
@@ -876,9 +879,10 @@ void enterWifiSetupMode();
 #include "smart_companion.h"
 #include "nav_aquarium.h"
 #include "video_frame.h"
+#include "feed_receiver.h"
 
 // ============================================================
-// 10. BLE 수신 명령 처리
+// 10. BLE 수신 명령 처리 (모든 모듈 라우팅)
 // ============================================================
 void processBleIncoming() {
   if (hasMediaPending) {
@@ -906,6 +910,7 @@ void processBleIncoming() {
     if (lwProcessBle(cmd)) continue;
     if (scProcessBle(cmd)) continue;
     if (naProcessBle(cmd)) continue;
+    if (fdProcessBle(cmd)) continue;
 
     if (cmd[0] == 'C') {
       drawBuf.fillScreen(TFT_BLACK); hasDrawing = false; memoEditMode = false;
@@ -971,7 +976,7 @@ void processBleIncoming() {
 }
 
 // ============================================================
-// 11. Wi-Fi 컨트롤 센터 (그림판 · 포토 · 미니영상 · 설정 · OTA)
+// 11. Wi-Fi 컨트롤 센터 (그림판 + 포토 + 미니영상 + 설정 + OTA)
 // ============================================================
 static const char WIFI_HTML[] PROGMEM = R"rawliteral(
 <!DOCTYPE html>
@@ -979,13 +984,13 @@ static const char WIFI_HTML[] PROGMEM = R"rawliteral(
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
-<title>RoboPet 컨트롤</title>
+<title>DUO RING 키링 컨트롤</title>
 <style>
   * { box-sizing:border-box; -webkit-tap-highlight-color:transparent; }
   body { margin:0; padding:12px; font-family:-apple-system,sans-serif; background:#0b0f19; color:#f1f5f9; max-width:440px; margin:auto; }
-  h1 { margin:0 0 10px; font-size:1.1rem; text-align:center; color:#38bdf8; }
+  h1 { margin:0 0 10px; font-size:1.05rem; text-align:center; color:#38bdf8; }
   .tabs { display:grid; grid-template-columns:repeat(5,1fr); gap:4px; margin-bottom:10px; }
-  .tab { padding:9px 2px; border:none; border-radius:10px; background:#1e293b; color:#94a3b8; font-weight:700; font-size:0.72rem; cursor:pointer; }
+  .tab { padding:8px 2px; border:none; border-radius:10px; background:#1e293b; color:#94a3b8; font-weight:700; font-size:0.74rem; cursor:pointer; }
   .tab.on { background:#0284c7; color:#fff; }
   .panel { display:none; background:#151c2c; border:1px solid #263147; border-radius:16px; padding:13px; }
   .panel.on { display:block; }
@@ -1005,21 +1010,20 @@ static const char WIFI_HTML[] PROGMEM = R"rawliteral(
   button.green { background:#16a34a; border:none; }
   button.red { background:#e11d48; border:none; }
   button.gray { background:#334155; border:none; }
-  .msg { text-align:center; font-size:0.78rem; color:#7dd3fc; min-height:18px; margin-top:6px; line-height:1.4; }
+  .msg { text-align:center; font-size:0.78rem; color:#7dd3fc; min-height:18px; margin-top:6px; }
   label { display:block; font-size:0.8rem; color:#94a3b8; margin:9px 0 4px; }
-  .pbar { width:100%; height:8px; background:#0f172a; border-radius:99px; overflow:hidden; margin-top:8px; display:none; }
-  .pbar-fill { height:100%; width:0%; background:#f472b6; transition:width 0.1s; }
 </style>
 </head>
 <body>
-  <h1>🤖 RoboPet 컨트롤</h1>
+  <h1>DUO RING 키링 컨트롤 센터</h1>
   <div class="tabs">
-    <button class="tab on" onclick="openTab(0,this)">🎨 그림</button>
-    <button class="tab" onclick="openTab(1,this)">📸 포토</button>
-    <button class="tab" onclick="openTab(2,this)">🎬 영상</button>
-    <button class="tab" onclick="openTab(3,this)">⚙️ 설정</button>
-    <button class="tab" onclick="openTab(4,this)">⚡ OTA</button>
+    <button class="tab on" onclick="openTab(0,this)">그림판</button>
+    <button class="tab" onclick="openTab(1,this)">포토</button>
+    <button class="tab" onclick="openTab(2,this)">영상</button>
+    <button class="tab" onclick="openTab(3,this)">설정</button>
+    <button class="tab" onclick="openTab(4,this)">OTA</button>
   </div>
+
   <div class="panel on" id="p0">
     <div class="pad-wrap"><canvas id="pad" width="240" height="280"></canvas></div>
     <div class="palette">
@@ -1034,49 +1038,49 @@ static const char WIFI_HTML[] PROGMEM = R"rawliteral(
     </div>
     <div class="row"><span>펜 굵기</span><input type="range" id="penR" min="1" max="10" value="4" style="flex:1"><span id="penVal">4px</span></div>
     <div class="btns">
-      <button class="act gray" onclick="clearPad()">🗑️ 지우기</button>
-      <button class="act green" onclick="savePad()">💾 저장</button>
+      <button class="act gray" onclick="clearPad()">지우기</button>
+      <button class="act green" onclick="savePad()">저장</button>
     </div>
-    <div class="msg" id="drawMsg">그리면 키링에 실시간으로 뜹니다!</div>
+    <div class="msg" id="drawMsg">그리면 키링에 실시간으로 표시됩니다.</div>
   </div>
+
   <div class="panel" id="p1">
-    <p style="font-size:0.8rem;color:#94a3b8;margin-top:0;">폰 갤러리 사진을 고르면 자동으로 240×280 고화질로 맞춰 최대 12장 저장합니다!</p>
-    <label>저장할 사진 슬롯 선택</label>
+    <label>저장할 사진 슬롯 (최대 12장)</label>
     <select id="photoSlot"></select>
     <label>사진 선택 (JPG / PNG)</label>
     <input type="file" id="photoFile" accept="image/*" onchange="previewPhoto(this)">
     <div class="pad-wrap" style="margin-top:10px;"><canvas id="photoPrev" width="240" height="280"></canvas></div>
     <div class="btns">
-      <button class="act pink" onclick="uploadPhoto()">📤 키링에 올리기</button>
-      <button class="act gray" onclick="deletePhoto()">🗑️ 슬롯 삭제</button>
+      <button class="act pink" onclick="uploadPhoto()">키링에 올리기</button>
+      <button class="act gray" onclick="deletePhoto()">슬롯 삭제</button>
     </div>
-    <div class="msg" id="photoMsg">사진을 선택하면 미리보기가 뜹니다!</div>
+    <div class="msg" id="photoMsg">사진을 선택하면 미리보기가 뜹니다.</div>
   </div>
+
   <div class="panel" id="p2">
-    <p style="font-size:0.78rem;color:#94a3b8;margin-top:0;">갤러리 짧은 동영상(MP4/MOV)을 고르면 <b>자동으로 무음 루프 영상으로 변환</b>해 키링에 저장합니다! (최대 2개 슬롯)</p>
+    <p style="font-size:0.78rem;color:#94a3b8;margin-top:0;">갤러리 짧은 동영상(MP4/MOV)을 고르면 120×140 무음 루프 클립으로 자동 변환해 올립니다.</p>
     <label>저장할 영상 슬롯</label>
-    <select id="vidSlot"></select>
-    <label>변환 길이 & 부드러움</label>
-    <select id="vidQuality">
-      <option value="8,10">표준 (최대 8초 · 10fps 추천)</option>
-      <option value="11,8">길게 (최대 11초 · 8fps)</option>
-      <option value="6,14">부드럽게 (최대 6초 · 14fps)</option>
+    <select id="videoSlot">
+      <option value="0">영상 슬롯 #1</option>
+      <option value="1">영상 슬롯 #2</option>
     </select>
-    <label>동영상 파일 선택 (MP4 / WEBM)</label>
-    <input type="file" id="vidFile" accept="video/*" onchange="loadVideoFile(this)">
-    <video id="vidSrc" muted playsinline style="display:none;"></video>
-    <div class="pad-wrap" style="margin-top:10px;"><canvas id="vidPrev" width="120" height="140" style="width:180px;height:210px;"></canvas></div>
-    <div class="pbar" id="vidBarWrap"><div class="pbar-fill" id="vidBarFill"></div></div>
-    <div class="btns">
-      <button class="act pink" id="btnVidUpload" onclick="convertAndUploadVideo()">🎬 변환 & 키링 업로드</button>
-      <button class="act gray" onclick="deleteVideo()">🗑️ 슬롯 삭제</button>
+    <div class="row">
+      <span>길이(초)</span><input type="number" id="vidSec" min="1" max="9" value="5" style="width:70px">
+      <span>FPS</span><input type="number" id="vidFps" min="5" max="12" value="10" style="width:70px">
     </div>
-    <div class="msg" id="vidMsg">동영상을 선택하면 첫 화면이 미리 표시됩니다.</div>
+    <label>동영상 파일 선택</label>
+    <input type="file" id="videoFile" accept="video/*">
+    <div class="btns">
+      <button class="act pink" onclick="convertAndUploadVideo()">변환 후 올리기</button>
+      <button class="act gray" onclick="deleteVideo()">영상 삭제</button>
+    </div>
+    <div class="msg" id="videoMsg">동영상을 선택하고 [변환 후 올리기]를 누르세요.</div>
   </div>
+
   <div class="panel" id="p3">
     <form action="/save" method="POST" onsubmit="fillNowTime()">
       <input type="hidden" name="nowtime" id="nowtime">
-      <label>로봇 눈 & 게임 색상</label>
+      <label>로봇 눈 &amp; 테마 색상</label>
       <select name="color" id="selColor">
         <option value="0">시안 블루</option><option value="1">네온 민트</option>
         <option value="2">코랄 핑크</option><option value="3">레몬 옐로우</option>
@@ -1084,15 +1088,16 @@ static const char WIFI_HTML[] PROGMEM = R"rawliteral(
       </select>
       <label>8비트 부저 소리</label>
       <select name="sound" id="selSound"><option value="1">켜기 (ON)</option><option value="0">끄기 (OFF)</option></select>
-      <label>💖 커플 디데이 날짜</label>
+      <label>커플 디데이 날짜</label>
       <input type="date" name="dday" id="inDday">
-      <label>💖 디데이 문구</label>
+      <label>디데이 문구</label>
       <input type="text" name="dlabel" id="inDlabel" maxlength="20">
-      <label>👟 만보기 하루 목표</label>
+      <label>만보기 하루 목표</label>
       <input type="number" name="goal" id="inGoal" min="500" max="50000" step="500" value="8000">
       <button class="act primary" style="margin-top:12px" type="submit">저장 + 시간 동기화 후 재부팅</button>
     </form>
   </div>
+
   <div class="panel" id="p4">
     <p style="font-size:0.8rem;color:#94a3b8;margin-top:0;"><b>2_WIFI_OTA_UPDATE.bin</b> 파일을 선택해 무선 업데이트합니다.</p>
     <form method="POST" action="/ota" enctype="multipart/form-data">
@@ -1100,9 +1105,11 @@ static const char WIFI_HTML[] PROGMEM = R"rawliteral(
       <button class="act red" style="margin-top:10px" type="submit">무선 업데이트 시작</button>
     </form>
   </div>
+
   <form action="/reboot" method="POST" style="margin-top:10px;">
     <button class="act gray" type="submit">키링 모드로 돌아가기 (재부팅)</button>
   </form>
+
 <script>
   function openTab(idx, btn) {
     document.querySelectorAll('.tab').forEach(b => b.classList.remove('on'));
@@ -1128,20 +1135,15 @@ static const char WIFI_HTML[] PROGMEM = R"rawliteral(
       for (let i = 0; i < 12; i++) {
         const opt = document.createElement('option');
         opt.value = i;
-        opt.textContent = `슬롯 #${i+1} ${d.photos[i] ? '(📸 저장됨)' : '(비어있음)'}`;
+        opt.textContent = `슬롯 #${i+1} ${d.photos[i] ? '(저장됨)' : '(비어있음)'}`;
         sel.appendChild(opt);
       }
       sel.value = prev;
-      const vsel = document.getElementById('vidSlot');
-      const vprev = vsel.value || '0';
-      vsel.innerHTML = '';
-      for (let i = 0; i < 2; i++) {
-        const opt = document.createElement('option');
-        opt.value = i;
-        opt.textContent = `영상 슬롯 #${i+1} ${(d.videos && d.videos[i]) ? '(🎬 저장됨)' : '(비어있음)'}`;
-        vsel.appendChild(opt);
+      if (d.videos) {
+        const vs = document.getElementById('videoSlot');
+        vs.options[0].text = `영상 슬롯 #1 ${d.videos[0] ? '(저장됨)' : '(비어있음)'}`;
+        vs.options[1].text = `영상 슬롯 #2 ${d.videos[1] ? '(저장됨)' : '(비어있음)'}`;
       }
-      vsel.value = vprev;
     }).catch(() => {});
   }
   refreshState();
@@ -1150,6 +1152,7 @@ static const char WIFI_HTML[] PROGMEM = R"rawliteral(
   const pCtx = pCan.getContext('2d');
   let photoReady = false;
   pCtx.fillStyle = '#000'; pCtx.fillRect(0, 0, 240, 280);
+
   function previewPhoto(input) {
     const file = input.files[0];
     if (!file) return;
@@ -1164,8 +1167,9 @@ static const char WIFI_HTML[] PROGMEM = R"rawliteral(
     };
     img.src = URL.createObjectURL(file);
   }
+
   function uploadPhoto() {
-    if (!photoReady) { document.getElementById('photoMsg').textContent = '먼저 사진을 선택해 주세요!'; return; }
+    if (!photoReady) { document.getElementById('photoMsg').textContent = '먼저 사진을 선택해 주세요.'; return; }
     const slot = document.getElementById('photoSlot').value;
     const imgData = pCtx.getImageData(0, 0, 240, 280).data;
     const rgb565 = new Uint16Array(240 * 280);
@@ -1178,113 +1182,75 @@ static const char WIFI_HTML[] PROGMEM = R"rawliteral(
     fetch('/upload_photo?slot=' + slot, { method: 'POST', body: fd })
       .then(r => r.text())
       .then(t => {
-        document.getElementById('photoMsg').textContent = (t === 'ok') ? `✅ 슬롯 #${Number(slot)+1} 업로드 완료!` : '업로드 실패';
+        document.getElementById('photoMsg').textContent = (t === 'ok') ? `슬롯 #${Number(slot)+1} 업로드 완료!` : '업로드 실패';
         refreshState();
       }).catch(() => { document.getElementById('photoMsg').textContent = '전송 오류'; });
   }
+
   function deletePhoto() {
     const slot = document.getElementById('photoSlot').value;
     fetch('/del_photo?slot=' + slot, { method: 'POST' })
-      .then(() => { document.getElementById('photoMsg').textContent = `🗑️ 슬롯 #${Number(slot)+1} 삭제 완료`; refreshState(); });
+      .then(() => { document.getElementById('photoMsg').textContent = `슬롯 #${Number(slot)+1} 삭제 완료`; refreshState(); });
   }
 
-  // 🎬 동영상 -> RPV1 (120x140 RGB565) 변환 & 업로드
-  const vEl = document.getElementById('vidSrc');
-  const vCan = document.getElementById('vidPrev');
-  const vCtx = vCan.getContext('2d', { willReadFrequently: true });
-  let vidReady = false, vidBusy = false;
-  vCtx.fillStyle = '#000'; vCtx.fillRect(0, 0, 120, 140);
-
-  function drawVideoFrameToCanvas() {
-    const vw = vEl.videoWidth || 120, vh = vEl.videoHeight || 140;
-    const scale = Math.max(120 / vw, 140 / vh);
-    const dw = vw * scale, dh = vh * scale;
-    vCtx.fillStyle = '#000';
-    vCtx.fillRect(0, 0, 120, 140);
-    vCtx.drawImage(vEl, (120 - dw) / 2, (140 - dh) / 2, dw, dh);
-  }
-  function seekVideo(sec) {
-    return new Promise((resolve) => {
-      const onSeeked = () => { vEl.removeEventListener('seeked', onSeeked); resolve(); };
-      vEl.addEventListener('seeked', onSeeked);
-      vEl.currentTime = Math.min(sec, Math.max(0, (vEl.duration || 0.1) - 0.02));
-    });
-  }
-  function loadVideoFile(input) {
-    const file = input.files[0];
-    if (!file) return;
-    vidReady = false;
-    vEl.src = URL.createObjectURL(file);
-    vEl.onloadeddata = async () => {
-      await seekVideo(0.05);
-      drawVideoFrameToCanvas();
-      vidReady = true;
-      const dur = (vEl.duration || 0).toFixed(1);
-      document.getElementById('vidMsg').textContent = `준비 완료 (${dur}초 영상) · [변환 & 키링 업로드]를 누르세요!`;
-    };
-  }
   async function convertAndUploadVideo() {
-    if (vidBusy) return;
-    if (!vidReady) { document.getElementById('vidMsg').textContent = '먼저 동영상을 선택해 주세요!'; return; }
-    vidBusy = true;
-    const btn = document.getElementById('btnVidUpload');
-    const barWrap = document.getElementById('vidBarWrap');
-    const barFill = document.getElementById('vidBarFill');
-    const msgEl = document.getElementById('vidMsg');
-    btn.disabled = true;
-    barWrap.style.display = 'block';
-    barFill.style.width = '5%';
+    const file = document.getElementById('videoFile').files[0];
+    const vMsg = document.getElementById('videoMsg');
+    if (!file) { vMsg.textContent = '먼저 동영상 파일을 선택해 주세요.'; return; }
+    const slot = document.getElementById('videoSlot').value;
+    const fps = Math.max(5, Math.min(12, parseInt(document.getElementById('vidFps').value, 10) || 10));
+    const maxSec = Math.max(1, Math.min(9, parseInt(document.getElementById('vidSec').value, 10) || 5));
 
-    try {
-      const [maxSec, fps] = document.getElementById('vidQuality').value.split(',').map(Number);
-      const useDur = Math.min(vEl.duration || 1, maxSec);
-      const count = Math.max(1, Math.min(95, Math.floor(useDur * fps)));
-      const frameBytes = 120 * 140 * 2;
-      const outBuf = new ArrayBuffer(16 + count * frameBytes);
-      const hdr = new DataView(outBuf, 0, 16);
-      hdr.setUint8(0, 82); hdr.setUint8(1, 80); hdr.setUint8(2, 86); hdr.setUint8(3, 49); // "RPV1"
-      hdr.setUint16(4, 120, true);
-      hdr.setUint16(6, 140, true);
-      hdr.setUint16(8, count, true);
-      hdr.setUint16(10, fps, true);
+    vMsg.textContent = '동영상 프레임 추출 중...';
+    const vid = document.createElement('video');
+    vid.muted = true; vid.playsInline = true;
+    vid.src = URL.createObjectURL(file);
+    await new Promise((res, rej) => { vid.onloadedmetadata = res; vid.onerror = rej; });
 
-      const pixAll = new Uint16Array(outBuf, 16);
-      for (let f = 0; f < count; f++) {
-        await seekVideo(f / fps);
-        drawVideoFrameToCanvas();
-        const rgba = vCtx.getImageData(0, 0, 120, 140).data;
-        const base = f * 120 * 140;
-        for (let i = 0, j = 0; i < 120 * 140; i++, j += 4) {
-          pixAll[base + i] = ((rgba[j] & 0xF8) << 8) | ((rgba[j+1] & 0xFC) << 3) | (rgba[j+2] >> 3);
-        }
-        const pct = Math.round(((f + 1) / count) * 75);
-        barFill.style.width = pct + '%';
-        msgEl.textContent = `프레임 변환 중... (${f + 1}/${count})`;
+    const dur = Math.min(maxSec, vid.duration || maxSec);
+    const totalFrames = Math.max(1, Math.min(95, Math.floor(dur * fps)));
+    const W = 120, H = 140;
+    const off = document.createElement('canvas'); off.width = W; off.height = H;
+    const octx = off.getContext('2d', { willReadFrequently: true });
+
+    const out = new Uint8Array(16 + totalFrames * W * H * 2);
+    out[0]=82; out[1]=80; out[2]=86; out[3]=49; // "RPV1"
+    const dv = new DataView(out.buffer);
+    dv.setUint16(4, W, true); dv.setUint16(6, H, true);
+    dv.setUint16(8, totalFrames, true); dv.setUint16(10, fps, true);
+
+    for (let f = 0; f < totalFrames; f++) {
+      vid.currentTime = Math.min(vid.duration - 0.05, f / fps);
+      await new Promise(res => { vid.onseeked = res; });
+      const scale = Math.max(W / vid.videoWidth, H / vid.videoHeight);
+      const dw = vid.videoWidth * scale, dh = vid.videoHeight * scale;
+      octx.fillStyle = '#000'; octx.fillRect(0, 0, W, H);
+      octx.drawImage(vid, (W - dw) / 2, (H - dh) / 2, dw, dh);
+      const px = octx.getImageData(0, 0, W, H).data;
+      const base = 16 + f * W * H * 2;
+      for (let i = 0, j = 0; i < W * H; i++, j += 4) {
+        const c = ((px[j] & 0xF8) << 8) | ((px[j+1] & 0xFC) << 3) | (px[j+2] >> 3);
+        out[base + i * 2] = c & 0xFF;
+        out[base + i * 2 + 1] = (c >> 8) & 0xFF;
       }
-
-      const slot = document.getElementById('vidSlot').value;
-      msgEl.textContent = `키링으로 업로드 중 (${(outBuf.byteLength / 1048576).toFixed(2)}MB)...`;
-      barFill.style.width = '88%';
-      const fd = new FormData();
-      fd.append('video', new Blob([outBuf], { type: 'application/octet-stream' }), 'clip.rpv');
-      const res = await fetch('/upload_video?slot=' + slot, { method: 'POST', body: fd });
-      const txt = await res.text();
-      barFill.style.width = '100%';
-      msgEl.textContent = (txt === 'ok')
-        ? `✅ 영상 슬롯 #${Number(slot)+1} (${count}프레임) 업로드 완료! 재부팅 후 재생하세요.`
-        : '업로드 실패 (저장공간 부족 또는 연결 끊김)';
-      refreshState();
-    } catch (_) {
-      msgEl.textContent = '변환/전송 중 오류가 발생했습니다. 짧은 MP4로 다시 시도해 주세요.';
-    } finally {
-      vidBusy = false;
-      btn.disabled = false;
+      vMsg.textContent = `변환 중... ${Math.round(((f + 1) / totalFrames) * 100)}%`;
     }
+
+    vMsg.textContent = '키링으로 미니 영상 전송 중...';
+    const fd = new FormData();
+    fd.append('video', new Blob([out], { type: 'application/octet-stream' }), 'clip.rpv');
+    fetch('/upload_video?slot=' + slot, { method: 'POST', body: fd })
+      .then(r => r.text())
+      .then(t => {
+        vMsg.textContent = (t === 'ok') ? `영상 슬롯 #${Number(slot)+1} 업로드 완료!` : '업로드 실패';
+        refreshState();
+      }).catch(() => { vMsg.textContent = '전송 오류'; });
   }
+
   function deleteVideo() {
-    const slot = document.getElementById('vidSlot').value;
+    const slot = document.getElementById('videoSlot').value;
     fetch('/del_video?slot=' + slot, { method: 'POST' })
-      .then(() => { document.getElementById('vidMsg').textContent = `🗑️ 영상 슬롯 #${Number(slot)+1} 삭제 완료`; refreshState(); });
+      .then(() => { document.getElementById('videoMsg').textContent = `영상 슬롯 #${Number(slot)+1} 삭제 완료`; refreshState(); });
   }
 
   const c = document.getElementById('pad'), ctx = c.getContext('2d'), msg = document.getElementById('drawMsg');
@@ -1306,8 +1272,8 @@ static const char WIFI_HTML[] PROGMEM = R"rawliteral(
   c.addEventListener('pointermove', e => { if(!drawing) return; e.preventDefault(); const [nx,ny]=getPos(e); if(Math.hypot(nx-lx,ny-ly)<2) return; localStroke(lx,ly,nx,ny,curCol,penR); enqueue(lx,ly,nx,ny); lx=nx; ly=ny; });
   c.addEventListener('pointerup', () => drawing=false);
   c.addEventListener('pointercancel', () => drawing=false);
-  function clearPad() { queue=[]; ctx.fillStyle='#000'; ctx.fillRect(0,0,240,280); fetch('/clear',{method:'POST'}).then(()=>msg.textContent='지웠습니다!'); }
-  function savePad() { fetch('/save_draw',{method:'POST'}).then(r=>r.text()).then(t=>msg.textContent=t==='saved'?'✅ 저장 완료!':'실패'); }
+  function clearPad() { queue=[]; ctx.fillStyle='#000'; ctx.fillRect(0,0,240,280); fetch('/clear',{method:'POST'}).then(()=>msg.textContent='지웠습니다.'); }
+  function savePad() { fetch('/save_draw',{method:'POST'}).then(r=>r.text()).then(t=>msg.textContent=t==='saved'?'저장 완료!':'실패'); }
 </script>
 </body>
 </html>
@@ -1315,6 +1281,8 @@ static const char WIFI_HTML[] PROGMEM = R"rawliteral(
 
 void enterWifiSetupMode() {
   setCpuFrequencyMhz(240);
+  bgmSetTrack(BGM_NONE);
+  vfFreeBuffer();
   appMode = MODE_WIFI_SETUP;
   markActivity();
   memoEditMode = false;
@@ -1328,6 +1296,7 @@ void enterWifiSetupMode() {
   WiFi.softAP("RoboPet-Setup", "12345678");
 
   server.on("/", HTTP_GET, []() { server.send_P(200, "text/html", WIFI_HTML); });
+
   server.on("/state", HTTP_GET, []() {
     char dStr[16];
     snprintf(dStr, sizeof(dStr), "%04d-%02d-%02d", ddayYear, ddayMonth, ddayDay);
@@ -1343,38 +1312,7 @@ void enterWifiSetupMode() {
                   "\",\"goal\":" + String(stepGoal) + ",\"photos\":" + pArr + ",\"videos\":" + vArr + "}";
     server.send(200, "application/json", json);
   });
-  server.on("/upload_video", HTTP_POST, []() {
-    vfScanSlots();
-    int slot = constrain((int)server.arg("slot").toInt(), 0, VF_MAX_SLOTS - 1);
-    if (vfLoadSlot(slot)) {
-      sfxHappy();
-      server.send(200, "text/plain", "ok");
-    } else {
-      server.send(500, "text/plain", "err");
-    }
-  }, []() {
-    HTTPUpload& up = server.upload();
-    int slot = constrain((int)server.arg("slot").toInt(), 0, VF_MAX_SLOTS - 1);
-    char path[24];
-    snprintf(path, sizeof(path), "/video_%d.rpv", slot);
-    if (up.status == UPLOAD_FILE_START) {
-      vfFreeBuffer();
-      if (fsReady) uploadVideoFile = FFat.open(path, FILE_WRITE);
-    } else if (up.status == UPLOAD_FILE_WRITE) {
-      if (uploadVideoFile) uploadVideoFile.write(up.buf, up.currentSize);
-    } else if (up.status == UPLOAD_FILE_END) {
-      if (uploadVideoFile) uploadVideoFile.close();
-    }
-  });
-  server.on("/del_video", HTTP_POST, []() {
-    int slot = constrain((int)server.arg("slot").toInt(), 0, VF_MAX_SLOTS - 1);
-    char path[24];
-    snprintf(path, sizeof(path), "/video_%d.rpv", slot);
-    if (fsReady && FFat.exists(path)) FFat.remove(path);
-    vfScanSlots();
-    sfxClick();
-    server.send(200, "text/plain", "ok");
-  });
+
   server.on("/upload_photo", HTTP_POST, []() {
     scanPhotos();
     int slot = constrain((int)server.arg("slot").toInt(), 0, MAX_PHOTOS - 1);
@@ -1399,6 +1337,7 @@ void enterWifiSetupMode() {
       if (uploadPhotoFile) uploadPhotoFile.close();
     }
   });
+
   server.on("/del_photo", HTTP_POST, []() {
     int slot = constrain((int)server.arg("slot").toInt(), 0, MAX_PHOTOS - 1);
     char path[24];
@@ -1408,6 +1347,40 @@ void enterWifiSetupMode() {
     sfxClick();
     server.send(200, "text/plain", "ok");
   });
+
+  server.on("/upload_video", HTTP_POST, []() {
+    vfScanSlots();
+    int slot = constrain((int)server.arg("slot").toInt(), 0, VF_MAX_SLOTS - 1);
+    if (vfExists[slot]) {
+      sfxHappy();
+      server.send(200, "text/plain", "ok");
+    } else {
+      server.send(500, "text/plain", "err");
+    }
+  }, []() {
+    HTTPUpload& up = server.upload();
+    int slot = constrain((int)server.arg("slot").toInt(), 0, VF_MAX_SLOTS - 1);
+    char path[24];
+    snprintf(path, sizeof(path), "/video_%d.rpv", slot);
+    if (up.status == UPLOAD_FILE_START) {
+      if (fsReady) uploadVideoFile = FFat.open(path, FILE_WRITE);
+    } else if (up.status == UPLOAD_FILE_WRITE) {
+      if (uploadVideoFile) uploadVideoFile.write(up.buf, up.currentSize);
+    } else if (up.status == UPLOAD_FILE_END) {
+      if (uploadVideoFile) uploadVideoFile.close();
+    }
+  });
+
+  server.on("/del_video", HTTP_POST, []() {
+    int slot = constrain((int)server.arg("slot").toInt(), 0, VF_MAX_SLOTS - 1);
+    char path[24];
+    snprintf(path, sizeof(path), "/video_%d.rpv", slot);
+    if (fsReady && FFat.exists(path)) FFat.remove(path);
+    vfScanSlots();
+    sfxClick();
+    server.send(200, "text/plain", "ok");
+  });
+
   server.on("/draw", HTTP_POST, []() {
     uint32_t col = (uint32_t)strtoul(server.arg("c").c_str(), nullptr, 16);
     int r = constrain((int)server.arg("r").toInt(), 1, 12);
@@ -1429,14 +1402,17 @@ void enterWifiSetupMode() {
     drawBuf.pushSprite(0, 0);
     server.send(200, "text/plain", "ok");
   });
+
   server.on("/clear", HTTP_POST, []() {
     drawBuf.fillScreen(TFT_BLACK); wifiLiveDrawActive = true;
     drawBuf.pushSprite(0, 0); sfxClick(); server.send(200, "text/plain", "ok");
   });
+
   server.on("/save_draw", HTTP_POST, []() {
     bool ok = saveDrawing(); if (ok) sfxHappy();
     server.send(200, "text/plain", ok ? "saved" : "err");
   });
+
   server.on("/save", HTTP_POST, []() {
     if (server.hasArg("color")) eyeColorIdx = (uint8_t)constrain((int)server.arg("color").toInt(), 0, 5);
     if (server.hasArg("sound")) soundOn = (server.arg("sound") == "1");
@@ -1459,10 +1435,12 @@ void enterWifiSetupMode() {
     server.send(200, "text/html; charset=utf-8", "<h2>저장 완료! 키링이 재부팅됩니다...</h2>");
     delay(600); ESP.restart();
   });
+
   server.on("/reboot", HTTP_POST, []() {
     server.send(200, "text/html; charset=utf-8", "<h2>재부팅 중...</h2>");
     delay(400); ESP.restart();
   });
+
   server.on("/ota", HTTP_POST, []() {
     server.send(200, "text/html; charset=utf-8", Update.hasError() ? "<h2>실패</h2>" : "<h2>업데이트 성공! 재부팅 중...</h2>");
     delay(600); ESP.restart();
@@ -1477,7 +1455,7 @@ void enterWifiSetupMode() {
 }
 
 // ============================================================
-// 12. 터치 제스처 (앱 서랍 + 20개 앱) & 측면 PWR 버튼
+// 12. 터치 제스처 (앱 서랍 + 22개 앱) & 측면 PWR 버튼
 // ============================================================
 bool touching = false;
 int startX = 0, startY = 0, lastX = 0, lastY = 0;
@@ -1488,12 +1466,14 @@ void openApp(AppMode m) {
   appMode = m;
   memoEditMode = false;
   shutterCounting = false;
+  if (m != MODE_GAME)  bgmSetTrack(BGM_NONE);
   if (m == MODE_MEMO)  memoHintUntilMs = millis() + 3500;
   if (m == MODE_FLASH) flashHintUntilMs = millis() + 2800;
   if (m == MODE_PHOTO) photoHudUntilMs = millis() + 3000;
   if (m == MODE_GAME)  mgOpenHub();
   if (m == MODE_NAV)   sendBleDrawMsg("REQ:V");
   if (m == MODE_VIDEO) { vfHudUntilMs = millis() + 2600; if (vfPsramBuf == nullptr) vfScanSlots(); }
+  if (m == MODE_FEED)  fdOnEnter();
   applyCurrentBrightness();
   sfxClick();
 }
@@ -1508,7 +1488,7 @@ void handleTouch() {
     if (wasOff) { sfxBoot(); return; }
   }
 
-  // 원격 분실 사이렌 & 타이머 알람 & VIP 알림 팝업 우선 해제
+  // 원격 분실 사이렌 · VIP 알림 팝업 · 타이머 알람 최우선 처리
   if (lwHandleAlarmTouch(nowTouch)) return;
   if (scHandleOverlayTouch(nowTouch)) return;
 
@@ -1523,18 +1503,13 @@ void handleTouch() {
   }
 
   // 전용 모듈 터치 위임
-  if (appMode == MODE_GAME)  { mgHandleTouch(nowTouch, tx, ty); return; }
-  if (appMode == MODE_CAT)   { wcHandleTouch(nowTouch, tx, ty); return; }
-  if (appMode == MODE_CLOCK) { scHandleClockTouch(nowTouch, tx, ty); return; }
-  if (appMode == MODE_TODO)  { scHandleTodoTouch(nowTouch, tx, ty); return; }
-  if (appMode == MODE_AQUARIUM || appMode == MODE_NAV) {
-    naHandleTouch(nowTouch, tx, ty);
-    return;
-  }
-  if (appMode == MODE_VIDEO) {
-    vfHandleTouch(nowTouch, tx, ty);
-    return;
-  }
+  if (appMode == MODE_GAME)     { mgHandleTouch(nowTouch, tx, ty); return; }
+  if (appMode == MODE_CAT)      { wcHandleTouch(nowTouch, tx, ty); return; }
+  if (appMode == MODE_TODO)     { scHandleTodoTouch(nowTouch, tx, ty); return; }
+  if (appMode == MODE_CLOCK)    { scHandleClockTouch(nowTouch, tx, ty); return; }
+  if (appMode == MODE_AQUARIUM || appMode == MODE_NAV) { naHandleTouch(nowTouch, tx, ty); return; }
+  if (appMode == MODE_VIDEO)    { vfHandleTouch(nowTouch, tx, ty); return; }
+  if (appMode == MODE_FEED)     { fdHandleTouch(nowTouch, tx, ty); return; }
   if (appMode == MODE_WEATHER || appMode == MODE_BUS || appMode == MODE_FINDER) {
     lwHandleTouch(nowTouch, tx, ty);
     return;
@@ -1588,10 +1563,15 @@ void handleTouch() {
     int totalDx = lastX - startX, totalDy = lastY - startY;
     bool isTap = (hypotf(totalDx, totalDy) < 24 && !rubDone);
 
-    // 0) 앱 서랍 (Launcher, 4페이지 20개 앱)
+    // 0) 앱 서랍 (Launcher, 4대 목차 페이지)
     if (appMode == MODE_LAUNCHER) {
       if (abs(totalDx) > 50 && abs(totalDx) > abs(totalDy)) {
         launcherPage = (launcherPage + (totalDx < 0 ? 1 : LAUNCHER_PAGES - 1)) % LAUNCHER_PAGES;
+        sfxSwipe();
+        return;
+      }
+      if (totalDy > 55 && abs(totalDy) > abs(totalDx)) {
+        appMode = MODE_PET;
         sfxSwipe();
         return;
       }
@@ -1601,9 +1581,9 @@ void handleTouch() {
           lastTopTapMs = millis();
           if (topTapCount >= 3) { topTapCount = 0; enterWifiSetupMode(); return; }
         }
-        if (lastX >= 16 && lastX <= 224 && lastY >= 38 && lastY <= 254) {
+        if (lastX >= 16 && lastX <= 224 && lastY >= 40 && lastY <= 255) {
           int col = (lastX >= 120) ? 1 : 0;
-          int row = constrain((lastY - 38) / 74, 0, 2);
+          int row = constrain((lastY - 42) / 71, 0, 2);
           int idx = launcherPage * 6 + row * 2 + col;
           if (idx < TOTAL_LAUNCHER_APPS) {
             if (LAUNCHER_APPS[idx].mode == MODE_WIFI_SETUP) enterWifiSetupMode();
@@ -1766,6 +1746,7 @@ void handlePowerButton() {
   else if (pressed && wasPressed) {
     if (millis() - pressStart > 3000) {
       prefs.putUInt("steps", stepCount);
+      bgmSetTrack(BGM_NONE);
       tft.setBrightness(BRIGHT_ACTIVE);
       canvas.fillScreen(TFT_BLACK);
       canvas.setFont(&lgfx::fonts::efontKR_16); canvas.setTextDatum(MC_DATUM);
@@ -1793,7 +1774,7 @@ void handlePowerButton() {
 }
 
 // ============================================================
-// 13. 화면 렌더링 (앱 서랍 + 20개 앱 + 오버레이)
+// 13. 화면 렌더링 (4대 목차 앱 서랍 + 기본 앱 + 오버레이)
 // ============================================================
 void drawStatusBar(bool showBackBtn) {
   if (showBackBtn) {
@@ -1898,6 +1879,9 @@ void drawAppIcon(int cx, int cy, uint8_t id, uint32_t col) {
     case 20:
       vfDrawAppIcon(cx, cy, col);
       break;
+    case 21:
+      fdDrawAppIcon(cx, cy, col);
+      break;
     default:
       lwDrawExtraIcon(cx, cy, id, col);
       break;
@@ -1908,22 +1892,30 @@ void drawLauncherScreen() {
   canvas.fillScreen(0x070B14U);
   drawStatusBar(false);
 
+  static const char* PAGE_TITLES[4] = {
+    "01 커플 · 캐릭터", "02 오락실 · 리모컨", "03 일상 · 스마트", "04 감성피드 · 내비"
+  };
+  canvas.setFont(&lgfx::fonts::efontKR_12);
+  canvas.setTextDatum(TC_DATUM);
+  canvas.setTextColor(0x94A3B8U);
+  canvas.drawString(PAGE_TITLES[launcherPage % LAUNCHER_PAGES], 120, 26);
+
   for (int i = 0; i < 6; i++) {
     int appIdx = launcherPage * 6 + i;
     if (appIdx >= TOTAL_LAUNCHER_APPS) continue;
     const AppItem& app = LAUNCHER_APPS[appIdx];
     int col = i % 2, row = i / 2;
     int bx = 18 + col * 106;
-    int by = 38 + row * 72;
+    int by = 42 + row * 71;
 
-    canvas.fillRoundRect(bx, by, 98, 64, 16, 0x151D2EU);
-    canvas.drawRoundRect(bx, by, 98, 64, 16, 0x26334DU);
+    canvas.fillRoundRect(bx, by, 98, 63, 16, 0x151D2EU);
+    canvas.drawRoundRect(bx, by, 98, 63, 16, 0x26334DU);
     drawAppIcon(bx + 49, by + 23, app.iconId, app.color);
 
     canvas.setFont(&lgfx::fonts::efontKR_12);
     canvas.setTextDatum(BC_DATUM);
     canvas.setTextColor(0xF1F5F9U);
-    canvas.drawString(app.name, bx + 49, by + 58);
+    canvas.drawString(app.name, bx + 49, by + 57);
   }
 
   for (int p = 0; p < LAUNCHER_PAGES; p++) {
@@ -2178,7 +2170,7 @@ void drawCouplePopupOverlay() {
 void drawWifiSetupScreen() {
   canvas.fillScreen(0x0F172AU);
   canvas.setFont(&lgfx::fonts::efontKR_16); canvas.setTextDatum(TC_DATUM);
-  canvas.setTextColor(0x38BDF8U); canvas.drawString("사진·그림판·설정 모드", 120, 38);
+  canvas.setTextColor(0x38BDF8U); canvas.drawString("사진·영상·설정 모드", 120, 38);
   canvas.setTextColor(TFT_WHITE); canvas.drawString("1. 와이파이 연결", 120, 82);
   canvas.setTextColor(0xFACC15U); canvas.drawString("RoboPet-Setup", 120, 106);
   canvas.setTextColor(0x94A3B8U); canvas.drawString("PW: 12345678", 120, 128);
@@ -2208,6 +2200,8 @@ void setup() {
   lastStepYday = prefs.getInt("st_day", -1);
   gameBest     = prefs.getInt("g_best", 0);
 
+  pfxClear();
+  bgmInit();
   mgInit();
   lwInit();
   wcInit();
@@ -2215,6 +2209,7 @@ void setup() {
   scInit();
   naInit();
   vfInit();
+  fdInit();
 
   tft.init(); tft.setRotation(0); tft.setBrightness(BRIGHT_ACTIVE);
   canvas.setPsram(true);   canvas.setColorDepth(16);   canvas.createSprite(240, 280);
@@ -2238,6 +2233,7 @@ void loop() {
   static unsigned long lastFrameMs = 0;
 
   updateBuzzer();
+  bgmUpdate(lwAlarmActive || scTmAlarmActive);
   handlePowerButton();
 
   if (appMode == MODE_WIFI_SETUP) {
@@ -2260,6 +2256,7 @@ void loop() {
   scUpdate();
   naUpdate();
   vfUpdate();
+  fdUpdate();
 
   if (appMode == MODE_PHOTO && photoSlideshow && photoCount > 1 && millis() - lastSlideMs > 5000) {
     lastSlideMs = millis();
@@ -2268,7 +2265,7 @@ void loop() {
 
   if (screenAwake && !isDimmed && !memoEditMode && !shutterCounting &&
       appMode != MODE_FLASH && !mgIsActivePlay() && !lwIsBlockingDim() &&
-      !scIsBlockingDim() && !naIsBlockingDim() && !vfIsBlockingDim() &&
+      !scIsBlockingDim() && !naIsBlockingDim() && !vfIsBlockingDim() && !fdIsBlockingDim() &&
       (millis() - lastActivityMs > DIM_TIMEOUT_MS)) {
     isDimmed = true;
     applyCurrentBrightness();
@@ -2320,6 +2317,7 @@ void loop() {
     case MODE_AQUARIUM:   naDrawAquariumScreen(frame); break;
     case MODE_NAV:        naDrawNavScreen(frame); break;
     case MODE_VIDEO:      vfDrawScreen(); break;
+    case MODE_FEED:       fdDrawScreen(frame); break;
     default: break;
   }
   drawCouplePopupOverlay();
