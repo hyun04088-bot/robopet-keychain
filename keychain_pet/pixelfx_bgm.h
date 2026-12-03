@@ -29,11 +29,28 @@ struct PfxRing {
   bool active;
 };
 
-static const int PFX_MAX_PARTS = 48;
-static const int PFX_MAX_RINGS = 6;
+struct PfxBolt {
+  int x0, y0, x1, y1;
+  uint32_t col;
+  uint8_t life;
+};
+
+struct PfxSlash {
+  int cx, cy, r;
+  uint32_t col;
+  uint8_t life;
+  uint8_t maxLife;
+};
+
+static const int PFX_MAX_PARTS   = 48;
+static const int PFX_MAX_RINGS   = 6;
+static const int PFX_MAX_BOLTS   = 4;
+static const int PFX_MAX_SLASHES = 4;
 
 static PfxParticle pfxParts[PFX_MAX_PARTS];
 static PfxRing     pfxRings[PFX_MAX_RINGS];
+static PfxBolt     pfxBolts[PFX_MAX_BOLTS];
+static PfxSlash    pfxSlashes[PFX_MAX_SLASHES];
 
 static int      pfxShakeFrames = 0;
 static int      pfxShakeMag    = 0;
@@ -45,6 +62,8 @@ static int      pfxFlashFrames = 0;
 void pfxClear() {
   for (int i = 0; i < PFX_MAX_PARTS; i++) pfxParts[i].life = 0;
   for (int i = 0; i < PFX_MAX_RINGS; i++) pfxRings[i].active = false;
+  for (int i = 0; i < PFX_MAX_BOLTS; i++) pfxBolts[i].life = 0;
+  for (int i = 0; i < PFX_MAX_SLASHES; i++) pfxSlashes[i].life = 0;
   pfxShakeFrames = 0;
   pfxShakeX = pfxShakeY = 0;
   pfxFlashFrames = 0;
@@ -148,6 +167,32 @@ void pfxSmokePuff(float x, float y, uint32_t col = 0x94A3B8U) {
   }
 }
 
+// 7) ⚡ 지그재그 픽셀 번개 강타 (마법 보스전 · 서바이버 자동 낙뢰)
+void pfxLightning(int x0, int y0, int x1, int y1, uint32_t col = 0x38BDF8U) {
+  int slot = 0;
+  for (int i = 0; i < PFX_MAX_BOLTS; i++) {
+    if (pfxBolts[i].life == 0) { slot = i; break; }
+  }
+  pfxBolts[slot] = { x0, y0, x1, y1, col, 9 };
+  pfxSpark((float)x1, (float)y1, col);
+  pfxSpawnRing((float)x1, (float)y1, 3.0f, 3.4f, 24.0f, 0xFEF08AU);
+  pfxShake(5, 3);
+}
+
+// 8) ⚔️ 초승달 픽셀 검기 참격 (근접 광역 베기 · 탄막 소거)
+void pfxSlash(int cx, int cy, int r, uint32_t col = 0x22E8FFU) {
+  int slot = 0;
+  for (int i = 0; i < PFX_MAX_SLASHES; i++) {
+    if (pfxSlashes[i].life == 0) { slot = i; break; }
+  }
+  pfxSlashes[slot] = { cx, cy, r, col, 8, 8 };
+  for (int i = 0; i < 8; i++) {
+    float ang = (200.0f + i * 20.0f) * 0.0174533f;
+    pfxSpawnOne((float)cx + cosf(ang) * r, (float)cy + sinf(ang) * r,
+                cosf(ang) * 1.6f, sinf(ang) * 1.6f, 0.0f, 0xFFFFFFU, col, 3, 9, 0);
+  }
+}
+
 int pfxGetShakeX() { return pfxShakeX; }
 int pfxGetShakeY() { return pfxShakeY; }
 
@@ -179,6 +224,13 @@ void pfxUpdate() {
     rg.r += rg.vr;
     if (rg.r >= rg.maxR) rg.active = false;
   }
+
+  for (int i = 0; i < PFX_MAX_BOLTS; i++) {
+    if (pfxBolts[i].life > 0) pfxBolts[i].life--;
+  }
+  for (int i = 0; i < PFX_MAX_SLASHES; i++) {
+    if (pfxSlashes[i].life > 0) pfxSlashes[i].life--;
+  }
 }
 
 void pfxDraw() {
@@ -187,6 +239,37 @@ void pfxDraw() {
     canvas.drawRect(0, 0, 240, 280, pfxFlashCol);
     canvas.drawRect(1, 1, 238, 278, pfxFlashCol);
     canvas.drawRect(2, 2, 236, 276, pfxFlashCol);
+  }
+
+  // 지그재그 픽셀 번개
+  for (int i = 0; i < PFX_MAX_BOLTS; i++) {
+    PfxBolt& b = pfxBolts[i];
+    if (b.life == 0) continue;
+    const int segs = 6;
+    int px = b.x0 + pfxShakeX;
+    int py = b.y0 + pfxShakeY;
+    for (int s = 1; s <= segs; s++) {
+      int nx = b.x0 + ((b.x1 - b.x0) * s) / segs + pfxShakeX;
+      int ny = b.y0 + ((b.y1 - b.y0) * s) / segs + pfxShakeY;
+      if (s < segs) nx += (int)random(-12, 13);
+      canvas.drawLine(px - 1, py, nx - 1, ny, b.col);
+      canvas.drawLine(px + 1, py, nx + 1, ny, b.col);
+      canvas.drawLine(px, py, nx, ny, (b.life > 4) ? 0xFFFFFFU : 0xFEF08AU);
+      px = nx; py = ny;
+    }
+  }
+
+  // 초승달 픽셀 참격 호
+  for (int i = 0; i < PFX_MAX_SLASHES; i++) {
+    PfxSlash& sl = pfxSlashes[i];
+    if (sl.life == 0) continue;
+    int grow = (sl.maxLife - sl.life) * 2;
+    int rr = sl.r + grow;
+    int thick = max(2, (int)sl.life);
+    canvas.fillArc(sl.cx + pfxShakeX, sl.cy + pfxShakeY, rr, max(1, rr - thick), 205, 335, sl.col);
+    if (sl.life > 4) {
+      canvas.drawArc(sl.cx + pfxShakeX, sl.cy + pfxShakeY, rr, max(1, rr - 2), 212, 328, 0xFFFFFFU);
+    }
   }
 
   // 충격파 링
@@ -228,9 +311,10 @@ void pfxDraw() {
 enum BgmTrackId : uint8_t {
   BGM_NONE = 0,
   BGM_ARCADE_RUN,   // 로보 러너 · 플래피 로보 (경쾌한 업템포 8비트)
-  BGM_SPACE_ACTION, // 우주 슈팅 · 벽돌 깨기 (박진감 있는 아케이드)
+  BGM_SPACE_ACTION, // 우주 슈팅 · 벽돌 깨기 · 픽셀 서바이버 (박진감 있는 아케이드)
   BGM_COZY_PUZZLE,  // 2048 · 구슬 미로 · 다마고치 (아기자기한 칩튠)
-  BGM_CASINO_PARTY  // 슬롯머신 · 주사위 (신나는 파티 리듬)
+  BGM_CASINO_PARTY, // 슬롯머신 · 주사위 (신나는 파티 리듬)
+  BGM_BOSS_BATTLE   // 마법 보스전 (빠르고 강렬한 8비트 보스 테마)
 };
 
 // 음계 주파수 테이블 (Hz, 0 = 쉼표)
@@ -290,6 +374,14 @@ static const BgmStep BGM_MELODY_PARTY[24] = {
   {N_C5,125},{N_D5,125},{N_E5,125},{N_G5,125}, {N_A5,125},{N_G5,125},{N_C6,250},{N_R,125}
 };
 
+// Track 5: 강렬한 8비트 보스 배틀 (32스텝 고속 루프)
+static const BgmStep BGM_MELODY_BOSS[32] = {
+  {N_E5,95},{N_E5,95},{N_G5,95},{N_E5,95}, {N_A5,95},{N_G5,95},{N_FS5,95},{N_E5,95},
+  {N_D5,95},{N_D5,95},{N_F5,95},{N_D5,95}, {N_G5,95},{N_F5,95},{N_E5,95},{N_D5,95},
+  {N_C5,95},{N_E5,95},{N_G5,95},{N_C6,95}, {N_B5,95},{N_A5,95},{N_G5,95},{N_FS5,95},
+  {N_E5,95},{N_DS5,95},{N_E5,95},{N_G5,95},{N_B5,190},{N_R,95},{N_B4,95},{N_R,95}
+};
+
 static bool          bgmEnabled   = true;
 static BgmTrackId    bgmCurTrack  = BGM_NONE;
 static uint8_t       bgmStepIdx   = 0;
@@ -332,6 +424,7 @@ static const BgmStep* bgmGetSteps(BgmTrackId t, uint8_t &lenOut) {
     case BGM_SPACE_ACTION: lenOut = 32; return BGM_MELODY_SPACE;
     case BGM_COZY_PUZZLE:  lenOut = 24; return BGM_MELODY_COZY;
     case BGM_CASINO_PARTY: lenOut = 24; return BGM_MELODY_PARTY;
+    case BGM_BOSS_BATTLE:  lenOut = 32; return BGM_MELODY_BOSS;
     default:               lenOut = 0;  return nullptr;
   }
 }
