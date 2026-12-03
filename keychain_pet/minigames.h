@@ -1,8 +1,9 @@
 ```cpp
 #pragma once
 // ============================================================
-// RoboPet 2단계 모듈 (확장판): 10-in-1 미니 오락실 & 피젯 허브
-// 기존 6종 + 신규 4종(로보러너, 우주슈팅, 슬롯머신, 다면체주사위/점수판)
+// RoboPet / DUO RING 2단계 모듈 (PixelFX + 8비트 BGM 통합판)
+//   - 10-in-1 미니 오락실 전체에 PixelFX 폭발·스파크·화염·마법진·화면흔들림 적용
+//   - 게임별 4종 8비트 칩튠 BGM 자동 전환 + 허브 우상단 [BGM ON/OFF] 토글
 // 위치: keychain_pet/minigames.h
 // ============================================================
 
@@ -147,6 +148,41 @@ static int mgDiceRollFrames = 0;
 static unsigned long mgDiceLastShakeMs = 0;
 static int mgPartyScores[4] = { 0, 0, 0, 0 };
 
+// ============================================================
+// 게임별 BGM 자동 매핑
+// ============================================================
+static void mgSyncBgm() {
+  if (appMode != MODE_GAME) {
+    bgmSetTrack(BGM_NONE);
+    return;
+  }
+  switch (mgSub) {
+    case MG_FLAPPY:
+      bgmSetTrack(mgFlapState == 1 ? BGM_ARCADE_RUN : BGM_NONE);
+      break;
+    case MG_RUNNER:
+      bgmSetTrack(mgRunState == 1 ? BGM_ARCADE_RUN : BGM_NONE);
+      break;
+    case MG_BRICK:
+      bgmSetTrack(mgBrickState == 1 ? BGM_SPACE_ACTION : BGM_NONE);
+      break;
+    case MG_SHOOTER:
+      bgmSetTrack(mgShtState == 1 ? BGM_SPACE_ACTION : BGM_NONE);
+      break;
+    case MG_MAZE:
+    case MG_2048:
+    case MG_TAMA:
+      bgmSetTrack(BGM_COZY_PUZZLE);
+      break;
+    case MG_SLOT:
+      bgmSetTrack(BGM_CASINO_PARTY);
+      break;
+    default:
+      bgmSetTrack(BGM_NONE);
+      break;
+  }
+}
+
 bool mgIsActivePlay() {
   if (appMode != MODE_GAME) return false;
   if (mgSub == MG_FLAPPY && mgFlapState == 1) return true;
@@ -187,6 +223,8 @@ void mgTamaAddExp(int pts) {
     mgTamaLevel++;
     mgTamaCoins += 20;
     need = mgTamaLevel * 50;
+    pfxMagicBurst(120, 132, 0xFACC15U);
+    pfxFlash(0xFACC15U, 2);
     sfxHappy();
   }
 }
@@ -198,7 +236,9 @@ void mgFlapReset(bool startNow) {
   mgPipeScored[0] = mgPipeScored[1] = false;
   mgFlapScore = 0; mgFlapNewBest = false;
   mgFlapState = startNow ? 1 : 0;
-  if (startNow) sfxJump();
+  pfxClear();
+  if (startNow) { pfxFireBurst(64, mgBirdY + 8); sfxJump(); }
+  mgSyncBgm();
 }
 
 void mgMazeResetBall() {
@@ -230,16 +270,21 @@ void mg2048Reset() {
   memset(mg2048, 0, sizeof(mg2048));
   mg2048Score = 0; mg2048Over = false;
   mg2048Spawn(); mg2048Spawn();
+  pfxClear();
 }
 
-bool mg2048SlideLine(uint16_t line[4]) {
+bool mg2048SlideLine(uint16_t line[4], uint16_t &maxMerged) {
   uint16_t orig[4] = { line[0], line[1], line[2], line[3] };
   uint16_t tmp[4] = { 0, 0, 0, 0 };
   int idx = 0;
   for (int i = 0; i < 4; i++) if (line[i] != 0) tmp[idx++] = line[i];
   for (int i = 0; i < 3; i++) {
     if (tmp[i] != 0 && tmp[i] == tmp[i + 1]) {
-      tmp[i] *= 2; mg2048Score += tmp[i]; tmp[i + 1] = 0; i++;
+      tmp[i] *= 2;
+      mg2048Score += tmp[i];
+      if (tmp[i] > maxMerged) maxMerged = tmp[i];
+      tmp[i + 1] = 0;
+      i++;
     }
   }
   idx = 0;
@@ -252,30 +297,46 @@ bool mg2048SlideLine(uint16_t line[4]) {
 void mg2048Move(int dir) {
   if (mg2048Over) return;
   bool moved = false;
+  uint16_t maxMerged = 0;
   uint16_t line[4];
   for (int i = 0; i < 4; i++) {
     if (dir == 0) {
       for (int c = 0; c < 4; c++) line[c] = mg2048[i][c];
-      if (mg2048SlideLine(line)) moved = true;
+      if (mg2048SlideLine(line, maxMerged)) moved = true;
       for (int c = 0; c < 4; c++) mg2048[i][c] = line[c];
     } else if (dir == 1) {
       for (int c = 0; c < 4; c++) line[c] = mg2048[i][3 - c];
-      if (mg2048SlideLine(line)) moved = true;
+      if (mg2048SlideLine(line, maxMerged)) moved = true;
       for (int c = 0; c < 4; c++) mg2048[i][3 - c] = line[c];
     } else if (dir == 2) {
       for (int r = 0; r < 4; r++) line[r] = mg2048[r][i];
-      if (mg2048SlideLine(line)) moved = true;
+      if (mg2048SlideLine(line, maxMerged)) moved = true;
       for (int r = 0; r < 4; r++) mg2048[r][i] = line[r];
     } else {
       for (int r = 0; r < 4; r++) line[r] = mg2048[3 - r][i];
-      if (mg2048SlideLine(line)) moved = true;
+      if (mg2048SlideLine(line, maxMerged)) moved = true;
       for (int r = 0; r < 4; r++) mg2048[3 - r][i] = line[r];
     }
   }
   if (moved) {
-    mg2048Spawn(); sfxClick();
+    mg2048Spawn();
+    if (maxMerged >= 64) {
+      pfxMagicBurst(120, 154, 0xFACC15U);
+      pfxShake(4, 3);
+      sfxScore();
+    } else if (maxMerged > 0) {
+      pfxSpark(120, 154, 0x38BDF8U);
+      sfxClick();
+    } else {
+      sfxClick();
+    }
     if (mg2048Score > mg2048Best) { mg2048Best = mg2048Score; prefs.putInt("g_2048", mg2048Best); }
-    if (mg2048CheckOver()) { mg2048Over = true; sfxCrash(); }
+    if (mg2048CheckOver()) {
+      mg2048Over = true;
+      pfxExplosion(120, 154);
+      pfxFlash(0xFB7185U, 3);
+      sfxCrash();
+    }
   }
 }
 
@@ -292,7 +353,9 @@ void mgBrickReset(bool startNow) {
   mgBrickScore = 0; mgBrickLives = 3; mgBrickStage = 1;
   mgBrickSpawnStage();
   mgBrickState = startNow ? 1 : 0;
+  pfxClear();
   if (startNow) sfxJump();
+  mgSyncBgm();
 }
 
 void mgPopResetSheet() {
@@ -302,6 +365,7 @@ void mgPopResetSheet() {
 
 void mgTryPopAt(int tx, int ty) {
   if (mgPopRefillAtMs > 0) return;
+  const uint32_t rowCols[5] = { 0x22E8FFU, 0xFB7185U, 0xFACC15U, 0x4ADE80U, 0xC084FCU };
   for (int r = 0; r < 5; r++) {
     for (int c = 0; c < 4; c++) {
       int idx = r * 4 + c;
@@ -309,11 +373,13 @@ void mgTryPopAt(int tx, int ty) {
       int cx = 45 + c * 50, cy = 68 + r * 38;
       if (hypotf(tx - cx, ty - cy) <= 21.0f) {
         mgPopped[idx] = true; mgPopLeft--; mgPopTotal++;
+        pfxSpark(cx, cy, rowCols[r]);
         if (mgPopTotal % 10 == 0) prefs.putUInt("g_pop", mgPopTotal);
         queueNote(740 + (idx * 28) % 420, 22);
         if (mgPopLeft <= 0) {
           mgPopRefillAtMs = millis() + 650;
           prefs.putUInt("g_pop", mgPopTotal);
+          pfxMagicBurst(120, 140, 0xC084FCU);
           sfxHappy();
         }
         return;
@@ -328,7 +394,9 @@ void mgRunnerReset(bool startNow) {
   mgObsType[0] = 0; mgObsType[1] = 1;
   mgRunScore = 0;
   mgRunState = startNow ? 1 : 0;
-  if (startNow) sfxJump();
+  pfxClear();
+  if (startNow) { pfxSmokePuff(56, 214); sfxJump(); }
+  mgSyncBgm();
 }
 
 void mgShooterFire() {
@@ -337,6 +405,7 @@ void mgShooterFire() {
     if (!mgBullets[i].active) {
       mgBullets[i] = { mgShipX, 226.0f, true };
       mgShtLastFireMs = millis();
+      pfxFireBurst(mgShipX, 222.0f);
       queueNote(1180, 18);
       return;
     }
@@ -350,11 +419,14 @@ void mgShooterReset(bool startNow) {
   for (int i = 0; i < 6; i++) mgEnemies[i].active = false;
   mgShtSpawnMs = millis();
   mgShtState = startNow ? 1 : 0;
+  pfxClear();
   if (startNow) mgShooterFire();
+  mgSyncBgm();
 }
 
 void mgRollDice() {
   mgDiceRollFrames = 14;
+  pfxSpark(120, 164, 0x38BDF8U);
   sfxPoke();
 }
 
@@ -379,11 +451,20 @@ void mgInit() {
 }
 
 void mgOpenHub() {
-  mgSub = MG_HUB; mgTouching = false; mgTamaSyncSteps();
+  mgSub = MG_HUB;
+  mgTouching = false;
+  pfxClear();
+  mgTamaSyncSteps();
+  mgSyncBgm();
 }
 
 void mgUpdate() {
-  if (appMode != MODE_GAME) return;
+  if (appMode != MODE_GAME) {
+    bgmSetTrack(BGM_NONE);
+    return;
+  }
+
+  pfxUpdate();
 
   if (millis() - mgTamaLastDecayMs > 900000UL) {
     mgTamaLastDecayMs = millis();
@@ -392,31 +473,46 @@ void mgUpdate() {
     mgSaveTama();
   }
 
+  // 1) 플래피 로보
   if (mgSub == MG_FLAPPY && mgFlapState == 1) {
     mgBirdVy = min(mgBirdVy + 0.44f, 7.5f);
     mgBirdY += mgBirdVy;
     float spd = 2.6f + min(mgFlapScore * 0.06f, 1.8f);
     for (int i = 0; i < 2; i++) {
       mgPipeX[i] -= spd;
-      if (!mgPipeScored[i] && mgPipeX[i] + 17 < 68) { mgPipeScored[i] = true; mgFlapScore++; sfxScore(); }
+      if (!mgPipeScored[i] && mgPipeX[i] + 17 < 68) {
+        mgPipeScored[i] = true; mgFlapScore++;
+        pfxSpark(68, mgBirdY, 0xFACC15U);
+        sfxScore();
+      }
       if (mgPipeX[i] < -38) {
         mgPipeX[i] = max(248.0f, mgPipeX[1 - i] + 135.0f);
         mgPipeGap[i] = random(86, 176); mgPipeScored[i] = false;
       }
       if (77 > mgPipeX[i] && 59 < mgPipeX[i] + 34 &&
           (mgBirdY - 8 < mgPipeGap[i] - 42 || mgBirdY + 8 > mgPipeGap[i] + 42)) {
-        mgFlapState = 2; mgFlapOverMs = millis(); sfxCrash();
-        if (mgFlapScore > gameBest) { gameBest = mgFlapScore; mgFlapNewBest = true; prefs.putInt("g_best", gameBest); }
+        mgFlapState = 2; mgFlapOverMs = millis();
+        pfxExplosion(68, mgBirdY); pfxFlash(0xFB7185U, 3);
+        sfxCrash();
+        if (mgFlapScore > gameBest) {
+          gameBest = mgFlapScore; mgFlapNewBest = true; prefs.putInt("g_best", gameBest);
+          pfxMagicBurst(120, 120, 0xFACC15U);
+        }
+        mgSyncBgm();
         return;
       }
     }
     if (mgBirdY < 32) { mgBirdY = 32; mgBirdVy = 0; }
     if (mgBirdY > 236) {
-      mgBirdY = 236; mgFlapState = 2; mgFlapOverMs = millis(); sfxCrash();
+      mgBirdY = 236; mgFlapState = 2; mgFlapOverMs = millis();
+      pfxExplosion(68, 236); pfxFlash(0xFB7185U, 3);
+      sfxCrash();
       if (mgFlapScore > gameBest) { gameBest = mgFlapScore; mgFlapNewBest = true; prefs.putInt("g_best", gameBest); }
+      mgSyncBgm();
     }
   }
 
+  // 2) 기울기 구슬 미로
   if (mgSub == MG_MAZE) {
     if (mgMazeClearUntilMs > 0) {
       if (millis() >= mgMazeClearUntilMs) {
@@ -453,11 +549,19 @@ void mgUpdate() {
     int cr = constrain((int)(mgBallY / 20.0f), 0, 9);
     int cc = constrain((int)(mgBallX / 20.0f), 0, 9);
     uint8_t tile = MG_MAZE_MAPS[mgMazeStage][cr][cc];
-    if (tile == 2) { sfxCrash(); mgMazeResetBall(); }
-    else if (tile == 3) { sfxHappy(); mgTamaCoins += 10; mgSaveTama(); mgMazeClearUntilMs = millis() + 1400; }
+    if (tile == 2) {
+      pfxExplosion(20 + mgBallX, 38 + mgBallY, 0xFB7185U, 0xEF4444U);
+      sfxCrash(); mgMazeResetBall();
+    } else if (tile == 3) {
+      pfxMagicBurst(20 + mgBallX, 38 + mgBallY, 0xFACC15U);
+      pfxFlash(0x4ADE80U, 2);
+      sfxHappy(); mgTamaCoins += 10; mgSaveTama(); mgMazeClearUntilMs = millis() + 1400;
+    }
   }
 
+  // 4) 벽돌 깨기
   if (mgSub == MG_BRICK && mgBrickState == 1) {
+    const uint32_t rowCols[5] = { 0xFB7185U, 0xFB923CU, 0xFACC15U, 0x4ADE80U, 0x38BDF8U };
     mgBrikBallX += mgBrikVx; mgBrikBallY += mgBrikVy;
     if (mgBrikBallX < 14) { mgBrikBallX = 14; mgBrikVx = fabsf(mgBrikVx); sfxClick(); }
     if (mgBrikBallX > 226) { mgBrikBallX = 226; mgBrikVx = -fabsf(mgBrikVx); sfxClick(); }
@@ -469,6 +573,7 @@ void mgUpdate() {
       mgBrikVx = constrain(hit * 3.8f, -4.2f, 4.2f);
       if (fabsf(mgBrikVx) < 0.7f) mgBrikVx = (mgBrikVx < 0 ? -0.9f : 0.9f);
       mgBrikVy = -fabsf(mgBrikVy);
+      pfxSpark(mgBrikBallX, 234, EYE_COLORS[eyeColorIdx]);
       queueNote(660, 22);
     }
 
@@ -482,6 +587,8 @@ void mgUpdate() {
             mgBrikBallY + 5 > by && mgBrikBallY - 5 < by + 12) {
           mgBricks[r][c] = 0; remain--;
           mgBrikVy = -mgBrikVy; mgBrickScore += 10;
+          pfxSpark(bx + 17, by + 6, rowCols[r]);
+          pfxShake(2, 2);
           if (mgBrickScore > mgBrickBest) { mgBrickBest = mgBrickScore; prefs.putInt("g_brk", mgBrickBest); }
           queueNote(900 + (4 - r) * 110, 26);
           break;
@@ -490,27 +597,40 @@ void mgUpdate() {
     }
 
     if (remain == 0) {
-      mgBrickStage++; mgTamaCoins += 15; mgSaveTama(); sfxHappy(); mgBrickSpawnStage();
+      mgBrickStage++; mgTamaCoins += 15; mgSaveTama();
+      pfxMagicBurst(120, 120, 0xFACC15U); pfxFlash(0x4ADE80U, 2);
+      sfxHappy(); mgBrickSpawnStage();
     } else if (mgBrikBallY > 266) {
-      mgBrickLives--; sfxCrash();
-      if (mgBrickLives <= 0) mgBrickState = 2;
+      mgBrickLives--;
+      pfxExplosion(mgBrikBallX, 256); pfxFlash(0xFB7185U, 2);
+      sfxCrash();
+      if (mgBrickLives <= 0) { mgBrickState = 2; mgSyncBgm(); }
       else { mgBrikBallX = mgPaddleX; mgBrikBallY = 220; mgBrikVy = -fabsf(mgBrikVy); }
     }
   }
 
+  // 6) 뽁뽁이 자동 리필
   if (mgSub == MG_POPIT && mgPopRefillAtMs > 0 && millis() >= mgPopRefillAtMs) {
     mgPopResetSheet(); sfxSwipe();
   }
 
+  // 7) 로보 러너
   if (mgSub == MG_RUNNER && mgRunState == 1) {
     mgRunScore++;
-    if (mgRunScore % 100 == 0) sfxScore();
+    if (mgRunScore % 100 == 0) {
+      pfxSpark(56, mgRunY - 16, 0xFACC15U);
+      sfxScore();
+    }
     float spd = 3.5f + min(3.2f, mgRunScore * 0.0025f);
 
+    bool wasAir = (mgRunY < 215.0f);
     if (mgRunY < 216.0f || mgRunVy < 0.0f) {
       mgRunVy += 0.62f;
       mgRunY += mgRunVy;
-      if (mgRunY >= 216.0f) { mgRunY = 216.0f; mgRunVy = 0.0f; }
+      if (mgRunY >= 216.0f) {
+        mgRunY = 216.0f; mgRunVy = 0.0f;
+        if (wasAir) pfxSmokePuff(56, 216);
+      }
     }
 
     int pTop = (int)mgRunY - (mgRunDuck && mgRunY >= 215.0f ? 14 : 26);
@@ -525,14 +645,21 @@ void mgUpdate() {
       if (ox < 68 && ox + 16 > 46) {
         bool hit = (mgObsType[i] == 0) ? (pBot > 196) : (pTop < 198 && pBot > 176);
         if (hit) {
-          mgRunState = 2; mgRunOverMs = millis(); sfxCrash();
-          if (mgRunScore > mgRunBest) { mgRunBest = mgRunScore; prefs.putInt("g_run", mgRunBest); }
+          mgRunState = 2; mgRunOverMs = millis();
+          pfxExplosion(56, mgRunY - 12); pfxFlash(0xFB7185U, 3);
+          sfxCrash();
+          if (mgRunScore > mgRunBest) {
+            mgRunBest = mgRunScore; prefs.putInt("g_run", mgRunBest);
+            pfxMagicBurst(120, 110, 0xFACC15U);
+          }
+          mgSyncBgm();
           return;
         }
       }
     }
   }
 
+  // 8) 기울기 우주 슈팅
   if (mgSub == MG_SHOOTER && mgShtState == 1) {
     mgShipX = constrain(mgShipX - imuAx * 8.5f, 24.0f, 216.0f);
     if (mgTouching) mgShooterFire();
@@ -543,7 +670,7 @@ void mgUpdate() {
       if (mgBullets[i].y < 30.0f) mgBullets[i].active = false;
     }
 
-    unsigned long spawnGap = max(480UL, 1150UL - (unsigned long)(mgShtScore * 2));
+    unsigned long spawnGap = (unsigned long)max(480L, 1150L - (long)(mgShtScore * 2));
     if (millis() - mgShtSpawnMs >= spawnGap) {
       mgShtSpawnMs = millis();
       for (int i = 0; i < 6; i++) {
@@ -572,11 +699,13 @@ void mgUpdate() {
           mgBullets[b].active = false;
           mgEnemies[e].hp--;
           if (mgEnemies[e].hp == 0) {
+            pfxExplosion(mgEnemies[e].x, mgEnemies[e].y, 0xFEF08AU, 0xC084FCU);
             mgEnemies[e].active = false;
             mgShtScore += 10;
             if (mgShtScore > mgShtBest) { mgShtBest = mgShtScore; prefs.putInt("g_sht", mgShtBest); }
             sfxScore();
           } else {
+            pfxSpark(mgEnemies[e].x, mgEnemies[e].y, 0x38BDF8U);
             queueNote(520, 20);
           }
           break;
@@ -586,17 +715,21 @@ void mgUpdate() {
       if (!mgEnemies[e].active) continue;
       bool hitShip = (fabsf(mgEnemies[e].x - mgShipX) < 18.0f && mgEnemies[e].y > 224.0f);
       if (hitShip || mgEnemies[e].y > 264.0f) {
+        pfxExplosion(mgEnemies[e].x, min(246.0f, mgEnemies[e].y), 0xFFFFFFU, 0xFB7185U);
+        pfxFlash(0xEF4444U, 3);
         mgEnemies[e].active = false;
         mgShtLives--;
         sfxCrash();
         if (mgShtLives <= 0) {
           mgShtState = 2; mgShtOverMs = millis();
+          mgSyncBgm();
           return;
         }
       }
     }
   }
 
+  // 9) 네온 슬롯머신
   if (mgSub == MG_SLOT && mgSlotSpinning) {
     bool anySpinning = false;
     for (int i = 0; i < 3; i++) {
@@ -618,12 +751,16 @@ void mgUpdate() {
         mgSaveTama();
         mgSlotMsg = (mgSlotReel[0] == 4) ? "777 잭팟!! +150C" : ("트리플 당첨! +" + String(prize) + "C");
         mgSlotMsgCol = 0xFACC15U;
+        pfxMagicBurst(120, 113, 0xFACC15U);
+        pfxFlash(0xFACC15U, 3);
+        pfxShake(5, 3);
         sfxCoupleAlert();
       } else if (mgSlotReel[0] == mgSlotReel[1] || mgSlotReel[1] == mgSlotReel[2] || mgSlotReel[0] == mgSlotReel[2]) {
         mgTamaCoins += 12;
         mgSaveTama();
         mgSlotMsg = "투페어 보너스! +12C";
         mgSlotMsgCol = 0x4ADE80U;
+        pfxSpark(120, 113, 0x4ADE80U);
         sfxHappy();
       } else {
         mgSlotMsg = "아쉽다! 한 번 더?";
@@ -633,13 +770,18 @@ void mgUpdate() {
     }
   }
 
+  // 10) 다면체 주사위
   if (mgSub == MG_DICE) {
     if (mgDiceRollFrames > 0) {
       mgDiceRollFrames--;
       uint8_t sides = MG_DICE_SIDES[mgDiceTypeIdx];
       mgDiceVal = (int)random(1, sides + 1);
       if (mgDiceRollFrames % 3 == 0) queueNote(600 + mgDiceVal * 25, 16);
-      if (mgDiceRollFrames == 0) sfxScore();
+      if (mgDiceRollFrames == 0) {
+        pfxMagicBurst(120, 164, 0x38BDF8U);
+        pfxShake(3, 2);
+        sfxScore();
+      }
     } else if (mgDiceTab == 0 && (fabsf(imuAx) > 1.45f || fabsf(imuAy) > 1.45f) && millis() - mgDiceLastShakeMs > 900UL) {
       mgDiceLastShakeMs = millis();
       mgRollDice();
@@ -654,8 +796,17 @@ void mgHandleTouch(bool nowTouch, int tx, int ty) {
 
   if (nowTouch && !mgTouching) {
     mgTouching = true; mgStartX = mgLastX = tx; mgStartY = mgLastY = ty;
-    if (mgSub == MG_FLAPPY && mgFlapState == 1) { mgBirdVy = -6.2f; sfxJump(); }
-    if (mgSub == MG_RUNNER && mgRunState == 1 && mgRunY >= 215.0f) { mgRunVy = -9.6f; mgRunDuck = false; sfxJump(); }
+    if (mgSub == MG_FLAPPY && mgFlapState == 1) {
+      mgBirdVy = -6.2f;
+      pfxFireBurst(64, mgBirdY + 8);
+      sfxJump();
+    }
+    if (mgSub == MG_RUNNER && mgRunState == 1 && mgRunY >= 215.0f) {
+      mgRunVy = -9.6f; mgRunDuck = false;
+      pfxSmokePuff(56, 214);
+      pfxFireBurst(52, 214);
+      sfxJump();
+    }
     if (mgSub == MG_SHOOTER && mgShtState == 1) { mgShooterFire(); }
   } else if (nowTouch && mgTouching) {
     mgLastX = tx; mgLastY = ty;
@@ -665,12 +816,29 @@ void mgHandleTouch(bool nowTouch, int tx, int ty) {
     int dx = mgLastX - mgStartX, dy = mgLastY - mgStartY;
     bool isTap = (hypotf(dx, dy) < 24);
 
+    // 좌상단 뒤로가기 (<메뉴 / <허브)
     if (isTap && mgLastX < 76 && mgLastY < 34) {
-      if (mgSub == MG_HUB) { appMode = MODE_LAUNCHER; sfxSwipe(); return; }
-      else if (!mgIsActivePlay() || mgSub == MG_MAZE) { mgSub = MG_HUB; sfxSwipe(); return; }
+      if (mgSub == MG_HUB) {
+        bgmSetTrack(BGM_NONE);
+        appMode = MODE_LAUNCHER;
+        sfxSwipe();
+        return;
+      } else if (!mgIsActivePlay() || mgSub == MG_MAZE) {
+        mgSub = MG_HUB;
+        pfxClear();
+        mgSyncBgm();
+        sfxSwipe();
+        return;
+      }
     }
 
+    // 허브 화면 처리 (+ 우상단 BGM ON/OFF 토글)
     if (mgSub == MG_HUB) {
+      if (isTap && mgLastX >= 146 && mgLastY <= 34) {
+        bgmToggle();
+        sfxClick();
+        return;
+      }
       if (!isTap && abs(dx) > 45 && abs(dx) > abs(dy)) {
         mgHubPage = 1 - mgHubPage;
         sfxSwipe();
@@ -682,6 +850,7 @@ void mgHandleTouch(bool nowTouch, int tx, int ty) {
         int idx = mgHubPage * 6 + row * 2 + col;
         if (idx < 10) {
           sfxClick();
+          pfxClear();
           if (idx == 0)      { mgSub = MG_FLAPPY;  mgFlapReset(false); }
           else if (idx == 1) { mgSub = MG_MAZE;    mgMazeResetBall(); }
           else if (idx == 2) { mgSub = MG_2048;    }
@@ -692,6 +861,7 @@ void mgHandleTouch(bool nowTouch, int tx, int ty) {
           else if (idx == 7) { mgSub = MG_SHOOTER; mgShooterReset(false); }
           else if (idx == 8) { mgSub = MG_SLOT;    mgTamaSyncSteps(); }
           else if (idx == 9) { mgSub = MG_DICE;    }
+          mgSyncBgm();
         }
       }
       return;
@@ -719,23 +889,27 @@ void mgHandleTouch(bool nowTouch, int tx, int ty) {
             mgTamaCoins -= 15; mgTamaHunger = min(100, mgTamaHunger + 25); mgTamaAddExp(15);
             mgTamaAnimType = 1; mgTamaAnimUntilMs = millis() + 1400;
             mgTamaToast = "냠냠! 배고픔 +25"; mgTamaToastUntilMs = millis() + 1500;
+            pfxSpark(120, 138, 0xFB923CU);
             mgSaveTama(); sfxHappy();
           } else { mgTamaToast = "코인 부족! 걸어보세요"; mgTamaToastUntilMs = millis() + 1500; sfxGrumpy(); }
         } else if (mgLastX < 156) {
           mgTamaHappy = min(100, mgTamaHappy + 15); mgTamaAddExp(8);
           mgTamaAnimType = 2; mgTamaAnimUntilMs = millis() + 1400;
           mgTamaToast = "신난다! 행복 +15"; mgTamaToastUntilMs = millis() + 1500;
+          pfxPixelHeartBurst(120, 128);
           mgSaveTama(); sfxPoke();
         } else {
           uint8_t nextHat = (mgTamaHat + 1) % 5;
           if (mgTamaHatMask & (1 << nextHat)) {
             mgTamaHat = nextHat; mgTamaAnimType = 3; mgTamaAnimUntilMs = millis() + 1200;
             mgTamaToast = String(MG_HAT_NAME[nextHat]) + " 착용!"; mgTamaToastUntilMs = millis() + 1500;
+            pfxMagicBurst(120, 126, 0xC084FCU);
             mgSaveTama(); sfxClick();
           } else if (mgTamaCoins >= MG_HAT_PRICE[nextHat]) {
             mgTamaCoins -= MG_HAT_PRICE[nextHat]; mgTamaHatMask |= (1 << nextHat);
             mgTamaHat = nextHat; mgTamaAddExp(25); mgTamaAnimType = 3; mgTamaAnimUntilMs = millis() + 1500;
             mgTamaToast = String(MG_HAT_NAME[nextHat]) + " 구매완료!"; mgTamaToastUntilMs = millis() + 1700;
+            pfxMagicBurst(120, 126, 0xFACC15U);
             mgSaveTama(); sfxHappy();
           } else {
             mgTamaHat = 0;
@@ -761,6 +935,7 @@ void mgHandleTouch(bool nowTouch, int tx, int ty) {
           mgSlotStopMs[2] = millis() + 1650UL;
           mgSlotMsg = "행운을 빕니다!!";
           mgSlotMsgCol = 0x38BDF8U;
+          pfxSpark(120, 228, 0xFACC15U);
           sfxJump();
         } else {
           mgSlotMsg = "코인 부족! (20걸음=1C)";
@@ -788,6 +963,7 @@ void mgHandleTouch(bool nowTouch, int tx, int ty) {
           int row = (mgLastY >= 146) ? 1 : 0;
           int pIdx = row * 2 + col;
           mgPartyScores[pIdx]++;
+          pfxSpark(67 + col * 106, 105 + row * 74, 0x38BDF8U);
           sfxClick();
         } else if (mgLastY >= 226) {
           for (int i = 0; i < 4; i++) mgPartyScores[i] = 0;
@@ -806,7 +982,15 @@ void mgDrawBackChip(const char* label) {
 
 void mgDrawHub() {
   canvas.fillScreen(0x070B14U);
-  drawStatusBar(true);
+  mgDrawBackChip("<메뉴");
+
+  // 우상단 8비트 BGM ON/OFF 토글 칩
+  bool bgmOn = bgmIsEnabled();
+  canvas.fillRoundRect(150, 7, 68, 20, 10, bgmOn ? 0x059669U : 0x334155U);
+  canvas.setFont(&lgfx::fonts::Font0);
+  canvas.setTextDatum(MC_DATUM);
+  canvas.setTextColor(TFT_WHITE);
+  canvas.drawString(bgmOn ? "BGM ON" : "BGM OFF", 184, 17);
 
   const char* names[10] = {
     "플래피로보", "구슬 미로", "2048 퍼즐", "벽돌 깨기", "다마고치", "무한뽁뽁이",
@@ -839,19 +1023,20 @@ void mgDrawHub() {
 }
 
 void mgDrawFlappy(uint32_t frame) {
+  int sx = pfxGetShakeX(), sy = pfxGetShakeY();
   uint32_t roboCol = EYE_COLORS[eyeColorIdx];
   canvas.fillScreen(0x070B18U);
   if (mgFlapState != 0) {
     for (int i = 0; i < 2; i++) {
-      int px = (int)mgPipeX[i], topH = mgPipeGap[i] - 42, botY = mgPipeGap[i] + 42;
-      if (topH > 26) { canvas.fillRect(px, 26, 34, topH - 26, 0x16A34AU); canvas.fillRoundRect(px - 3, topH - 12, 40, 12, 3, 0x4ADE80U); }
-      if (botY < 246) { canvas.fillRect(px, botY, 34, 246 - botY, 0x16A34AU); canvas.fillRoundRect(px - 3, botY, 40, 12, 3, 0x4ADE80U); }
+      int px = (int)mgPipeX[i] + sx, topH = mgPipeGap[i] - 42, botY = mgPipeGap[i] + 42;
+      if (topH > 26) { canvas.fillRect(px, 26 + sy, 34, topH - 26, 0x16A34AU); canvas.fillRoundRect(px - 3, topH - 12 + sy, 40, 12, 3, 0x4ADE80U); }
+      if (botY < 246) { canvas.fillRect(px, botY + sy, 34, 246 - botY, 0x16A34AU); canvas.fillRoundRect(px - 3, botY + sy, 40, 12, 3, 0x4ADE80U); }
     }
   }
-  canvas.fillRect(0, 246, 240, 34, 0x1E293BU); canvas.fillRect(0, 246, 240, 5, 0x4ADE80U);
-  int by = (mgFlapState == 0) ? (126 + (int)(sinf(frame * 0.14f) * 8)) : (int)mgBirdY;
-  canvas.fillRoundRect(55, by - 11, 26, 22, 6, 0x1E293BU); canvas.drawRoundRect(55, by - 11, 26, 22, 6, roboCol);
-  canvas.fillRoundRect(61, by - 5, 6, 7, 2, roboCol); canvas.fillRoundRect(70, by - 5, 6, 7, 2, roboCol);
+  canvas.fillRect(0, 246 + sy, 240, 34, 0x1E293BU); canvas.fillRect(0, 246 + sy, 240, 5, 0x4ADE80U);
+  int by = ((mgFlapState == 0) ? (126 + (int)(sinf(frame * 0.14f) * 8)) : (int)mgBirdY) + sy;
+  canvas.fillRoundRect(55 + sx, by - 11, 26, 22, 6, 0x1E293BU); canvas.drawRoundRect(55 + sx, by - 11, 26, 22, 6, roboCol);
+  canvas.fillRoundRect(61 + sx, by - 5, 6, 7, 2, roboCol); canvas.fillRoundRect(70 + sx, by - 5, 6, 7, 2, roboCol);
 
   if (mgFlapState == 1) {
     char sc[12]; snprintf(sc, sizeof(sc), "%d", mgFlapScore);
@@ -874,6 +1059,7 @@ void mgDrawFlappy(uint32_t frame) {
 }
 
 void mgDrawMaze() {
+  int sx = pfxGetShakeX(), sy = pfxGetShakeY();
   canvas.fillScreen(0x070B14U);
   mgDrawBackChip("<허브");
   char stg[16]; snprintf(stg, sizeof(stg), "STAGE %d", mgMazeStage + 1);
@@ -884,7 +1070,7 @@ void mgDrawMaze() {
   char axLbl[12]; snprintf(axLbl, sizeof(axLbl), "축:%d", mgMazeAxisMode + 1);
   canvas.drawString(axLbl, 188, 17);
 
-  const int ox = 20, oy = 38;
+  const int ox = 20 + sx, oy = 38 + sy;
   for (int r = 0; r < 10; r++) {
     for (int c = 0; c < 10; c++) {
       uint8_t t = MG_MAZE_MAPS[mgMazeStage][r][c];
@@ -916,6 +1102,7 @@ uint32_t mg2048Color(uint16_t v) {
 }
 
 void mgDraw2048() {
+  int sx = pfxGetShakeX(), sy = pfxGetShakeY();
   canvas.fillScreen(0x0B1120U);
   mgDrawBackChip("<허브");
   char scBuf[28]; snprintf(scBuf, sizeof(scBuf), "%d / B:%d", mg2048Score, mg2048Best);
@@ -924,11 +1111,11 @@ void mgDraw2048() {
   canvas.fillRoundRect(160, 7, 56, 20, 10, 0x334155U);
   canvas.setFont(&lgfx::fonts::efontKR_12); canvas.setTextColor(TFT_WHITE); canvas.drawString("새게임", 188, 17);
 
-  canvas.fillRoundRect(20, 54, 200, 200, 12, 0x111827U);
+  canvas.fillRoundRect(20 + sx, 54 + sy, 200, 200, 12, 0x111827U);
   for (int r = 0; r < 4; r++) {
     for (int c = 0; c < 4; c++) {
       uint16_t v = mg2048[r][c];
-      int bx = 25 + c * 48, by = 59 + r * 48;
+      int bx = 25 + c * 48 + sx, by = 59 + r * 48 + sy;
       canvas.fillRoundRect(bx, by, 44, 44, 8, mg2048Color(v));
       if (v > 0) {
         char num[8]; snprintf(num, sizeof(num), "%u", v);
@@ -945,6 +1132,7 @@ void mgDraw2048() {
 }
 
 void mgDrawBrick() {
+  int sx = pfxGetShakeX(), sy = pfxGetShakeY();
   canvas.fillScreen(0x070B14U);
   if (mgBrickState != 1) mgDrawBackChip("<허브");
   char hud[32]; snprintf(hud, sizeof(hud), "S%d  %d  ♥%d", mgBrickStage, mgBrickScore, mgBrickLives);
@@ -953,10 +1141,10 @@ void mgDrawBrick() {
   const uint32_t rowCols[5] = { 0xFB7185U, 0xFB923CU, 0xFACC15U, 0x4ADE80U, 0x38BDF8U };
   for (int r = 0; r < 5; r++)
     for (int c = 0; c < 6; c++)
-      if (mgBricks[r][c]) canvas.fillRoundRect(13 + c * 36, 46 + r * 15, 34, 12, 3, rowCols[r]);
+      if (mgBricks[r][c]) canvas.fillRoundRect(13 + c * 36 + sx, 46 + r * 15 + sy, 34, 12, 3, rowCols[r]);
 
-  canvas.fillRoundRect((int)mgPaddleX - 28, 234, 56, 10, 5, EYE_COLORS[eyeColorIdx]);
-  canvas.fillCircle((int)mgBrikBallX, (int)mgBrikBallY, 5, TFT_WHITE);
+  canvas.fillRoundRect((int)mgPaddleX - 28 + sx, 234 + sy, 56, 10, 5, EYE_COLORS[eyeColorIdx]);
+  canvas.fillCircle((int)mgBrikBallX + sx, (int)mgBrikBallY + sy, 5, TFT_WHITE);
 
   if (mgBrickState == 0) {
     canvas.fillRoundRect(42, 152, 156, 56, 16, 0x151D2EU); canvas.drawRoundRect(42, 152, 156, 56, 16, 0xFB7185U);
@@ -1063,39 +1251,40 @@ void mgDrawPopIt() {
 }
 
 void mgDrawRunner(uint32_t frame) {
+  int sx = pfxGetShakeX(), sy = pfxGetShakeY();
   uint32_t col = EYE_COLORS[eyeColorIdx];
   canvas.fillScreen(0x070B14U);
 
-  canvas.fillRect(0, 216, 240, 64, 0x111827U);
-  canvas.drawFastHLine(0, 216, 240, col);
+  canvas.fillRect(0, 216 + sy, 240, 64, 0x111827U);
+  canvas.drawFastHLine(0, 216 + sy, 240, col);
 
-  int py = (int)mgRunY;
+  int py = (int)mgRunY + sy;
   if (mgRunDuck && mgRunY >= 215.0f) {
-    canvas.fillRoundRect(42, py - 14, 30, 14, 5, 0x1E293BU);
-    canvas.drawRoundRect(42, py - 14, 30, 14, 5, col);
-    canvas.fillRect(58, py - 10, 8, 4, col);
+    canvas.fillRoundRect(42 + sx, py - 14, 30, 14, 5, 0x1E293BU);
+    canvas.drawRoundRect(42 + sx, py - 14, 30, 14, 5, col);
+    canvas.fillRect(58 + sx, py - 10, 8, 4, col);
   } else {
-    canvas.fillRoundRect(44, py - 26, 24, 26, 6, 0x1E293BU);
-    canvas.drawRoundRect(44, py - 26, 24, 26, 6, col);
-    canvas.fillRect(54, py - 20, 5, 6, col);
-    canvas.fillRect(61, py - 20, 5, 6, col);
+    canvas.fillRoundRect(44 + sx, py - 26, 24, 26, 6, 0x1E293BU);
+    canvas.drawRoundRect(44 + sx, py - 26, 24, 26, 6, col);
+    canvas.fillRect(54 + sx, py - 20, 5, 6, col);
+    canvas.fillRect(61 + sx, py - 20, 5, 6, col);
     if (mgRunState == 1 && mgRunY >= 215.0f) {
       int leg = ((frame / 4) % 2 == 0) ? 0 : 4;
-      canvas.fillRect(48 + leg, py - 2, 4, 4, col);
-      canvas.fillRect(58 - leg, py - 2, 4, 4, col);
+      canvas.fillRect(48 + leg + sx, py - 2, 4, 4, col);
+      canvas.fillRect(58 - leg + sx, py - 2, 4, 4, col);
     }
   }
 
   for (int i = 0; i < 2; i++) {
-    int ox = (int)mgObsX[i];
+    int ox = (int)mgObsX[i] + sx;
     if (mgObsType[i] == 0) {
-      canvas.fillRoundRect(ox, 194, 14, 22, 4, 0x4ADE80U);
-      canvas.fillRect(ox - 4, 200, 4, 8, 0x4ADE80U);
-      canvas.fillRect(ox + 14, 198, 4, 8, 0x4ADE80U);
+      canvas.fillRoundRect(ox, 194 + sy, 14, 22, 4, 0x4ADE80U);
+      canvas.fillRect(ox - 4, 200 + sy, 4, 8, 0x4ADE80U);
+      canvas.fillRect(ox + 14, 198 + sy, 4, 8, 0x4ADE80U);
     } else {
       int flap = ((frame / 4) % 2 == 0) ? -4 : 4;
-      canvas.fillRoundRect(ox - 2, 180, 20, 12, 5, 0xFB7185U);
-      canvas.drawLine(ox - 6, 182 + flap, ox + 22, 182 - flap, 0xFACC15U);
+      canvas.fillRoundRect(ox - 2, 180 + sy, 20, 12, 5, 0xFB7185U);
+      canvas.drawLine(ox - 6, 182 + flap + sy, ox + 22, 182 - flap + sy, 0xFACC15U);
     }
   }
 
@@ -1128,6 +1317,7 @@ void mgDrawRunner(uint32_t frame) {
 }
 
 void mgDrawShooter(uint32_t frame) {
+  int shx = pfxGetShakeX(), shy = pfxGetShakeY();
   uint32_t col = EYE_COLORS[eyeColorIdx];
   canvas.fillScreen(0x040712U);
 
@@ -1139,13 +1329,13 @@ void mgDrawShooter(uint32_t frame) {
 
   for (int i = 0; i < 8; i++) {
     if (mgBullets[i].active) {
-      canvas.fillRoundRect((int)mgBullets[i].x - 2, (int)mgBullets[i].y - 6, 4, 12, 2, 0xFACC15U);
+      canvas.fillRoundRect((int)mgBullets[i].x - 2 + shx, (int)mgBullets[i].y - 6 + shy, 4, 12, 2, 0xFACC15U);
     }
   }
 
   for (int i = 0; i < 6; i++) {
     if (!mgEnemies[i].active) continue;
-    int ex = (int)mgEnemies[i].x, ey = (int)mgEnemies[i].y;
+    int ex = (int)mgEnemies[i].x + shx, ey = (int)mgEnemies[i].y + shy;
     if (mgEnemies[i].hp >= 2) {
       canvas.fillEllipse(ex, ey, 14, 7, 0xC084FCU);
       canvas.fillCircle(ex, ey - 3, 6, 0x38BDF8U);
@@ -1155,9 +1345,9 @@ void mgDrawShooter(uint32_t frame) {
     }
   }
 
-  int sx = (int)mgShipX;
-  canvas.fillTriangle(sx, 224, sx - 16, 250, sx + 16, 250, col);
-  canvas.fillTriangle(sx, 232, sx - 6, 248, sx + 6, 248, TFT_WHITE);
+  int sx = (int)mgShipX + shx;
+  canvas.fillTriangle(sx, 224 + shy, sx - 16, 250 + shy, sx + 16, 250 + shy, col);
+  canvas.fillTriangle(sx, 232 + shy, sx - 6, 248 + shy, sx + 6, 248 + shy, TFT_WHITE);
 
   if (mgShtState == 1) {
     char hud[28]; snprintf(hud, sizeof(hud), "%d   ♥%d", mgShtScore, mgShtLives);
@@ -1212,6 +1402,7 @@ void mgDrawSlotSymbol(int cx, int cy, uint8_t sym) {
 }
 
 void mgDrawSlot() {
+  int sx = pfxGetShakeX(), sy = pfxGetShakeY();
   mgTamaSyncSteps();
   canvas.fillScreen(0x090D18U);
   mgDrawBackChip("<허브");
@@ -1223,13 +1414,13 @@ void mgDrawSlot() {
   canvas.setFont(&lgfx::fonts::efontKR_16); canvas.setTextDatum(MC_DATUM); canvas.setTextColor(0xFACC15U);
   canvas.drawString("NEON SLOT 777", 120, 48);
 
-  canvas.fillRoundRect(16, 70, 208, 86, 16, 0x151D2EU);
-  canvas.drawRoundRect(16, 70, 208, 86, 16, 0xFACC15U);
+  canvas.fillRoundRect(16 + sx, 70 + sy, 208, 86, 16, 0x151D2EU);
+  canvas.drawRoundRect(16 + sx, 70 + sy, 208, 86, 16, 0xFACC15U);
   for (int i = 0; i < 3; i++) {
-    int rx = 24 + i * 66;
-    canvas.fillRoundRect(rx, 80, 60, 66, 10, 0x070B14U);
-    canvas.drawRoundRect(rx, 80, 60, 66, 10, 0x334155U);
-    mgDrawSlotSymbol(rx + 30, 113, mgSlotReel[i]);
+    int rx = 24 + i * 66 + sx;
+    canvas.fillRoundRect(rx, 80 + sy, 60, 66, 10, 0x070B14U);
+    canvas.drawRoundRect(rx, 80 + sy, 60, 66, 10, 0x334155U);
+    mgDrawSlotSymbol(rx + 30, 113 + sy, mgSlotReel[i]);
   }
 
   canvas.setFont(&lgfx::fonts::efontKR_16); canvas.setTextDatum(MC_DATUM); canvas.setTextColor(mgSlotMsgCol);
@@ -1241,6 +1432,7 @@ void mgDrawSlot() {
 }
 
 void mgDrawDice() {
+  int sx = pfxGetShakeX(), sy = pfxGetShakeY();
   canvas.fillScreen(0x090D18U);
   mgDrawBackChip("<허브");
 
@@ -1260,14 +1452,14 @@ void mgDrawDice() {
       canvas.drawString(dLbl, bx + 17, 83);
     }
 
-    int shakeOff = (mgDiceRollFrames > 0) ? ((mgDiceRollFrames % 2 == 0) ? -5 : 5) : 0;
-    canvas.fillRoundRect(62 + shakeOff, 112, 116, 104, 22, 0x151D2EU);
-    canvas.drawRoundRect(62 + shakeOff, 112, 116, 104, 22, mgDiceRollFrames > 0 ? 0xFACC15U : 0x38BDF8U);
+    int shakeOff = ((mgDiceRollFrames > 0) ? ((mgDiceRollFrames % 2 == 0) ? -5 : 5) : 0) + sx;
+    canvas.fillRoundRect(62 + shakeOff, 112 + sy, 116, 104, 22, 0x151D2EU);
+    canvas.drawRoundRect(62 + shakeOff, 112 + sy, 116, 104, 22, mgDiceRollFrames > 0 ? 0xFACC15U : 0x38BDF8U);
 
     char vStr[8]; snprintf(vStr, sizeof(vStr), "%d", mgDiceVal);
     canvas.setFont(&lgfx::fonts::Font6); canvas.setTextDatum(MC_DATUM);
     canvas.setTextColor(mgDiceRollFrames > 0 ? 0xFACC15U : TFT_WHITE);
-    canvas.drawString(vStr, 120 + shakeOff, 166);
+    canvas.drawString(vStr, 120 + shakeOff, 166 + sy);
 
     canvas.setFont(&lgfx::fonts::efontKR_12); canvas.setTextColor(0x94A3B8U);
     canvas.drawString("터치하거나 흔들어서 굴리기!", 120, 242);
@@ -1307,5 +1499,6 @@ void mgDraw(uint32_t frame) {
     case MG_SLOT:    mgDrawSlot(); break;
     case MG_DICE:    mgDrawDice(); break;
   }
+  // 모든 게임 화면 최상단에 PixelFX 이펙트(폭발·스파크·링·플래시) 오버레이
+  pfxDraw();
 }
-```
