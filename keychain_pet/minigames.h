@@ -1,4 +1,3 @@
-```cpp
 #pragma once
 // ============================================================
 // RoboPet / DUO RING 2단계 모듈: 14-in-1 미니 오락실 & 피젯 허브
@@ -1096,7 +1095,7 @@ void mgHandleTouch(bool nowTouch, int tx, int ty) {
     if (isTap && mgLastX < 76 && mgLastY < 34) {
       if (mgSub == MG_HUB) {
         bgmSetTrack(BGM_NONE); appMode = MODE_LAUNCHER; sfxSwipe(); return;
-      } else if (!mgIsActivePlay() || mgSub == MG_MAZE) {
+      } else if (!mgIsActivePlay() || mgSub == MG_MAZE || mgSub == MG_BOSS || mgSub == MG_SURVIVOR) {
         mgSub = MG_HUB; pfxClear(); bgmSetTrack(BGM_NONE); sfxSwipe(); return;
       }
     }
@@ -1456,7 +1455,7 @@ void mgDrawBrick() {
   int sx = pfxGetShakeX(), sy = pfxGetShakeY();
   canvas.fillScreen(0x070B14U);
   if (mgBrickState != 1) mgDrawBackChip("<허브");
-  char hud[32]; snprintf(hud, sizeof(hud), "S%d  %d  ♥%d", mgBrickStage, mgBrickScore, mgBrickLives);
+  char hud[32]; snprintf(hud, sizeof(hud), "S%d  %d  HP:%d", mgBrickStage, mgBrickScore, mgBrickLives);
   canvas.setFont(&lgfx::fonts::Font2); canvas.setTextDatum(TC_DATUM); canvas.setTextColor(0xFACC15U); canvas.drawString(hud, 130, 12);
 
   const uint32_t rowCols[5] = { 0xFB7185U, 0xFB923CU, 0xFACC15U, 0x4ADE80U, 0x38BDF8U };
