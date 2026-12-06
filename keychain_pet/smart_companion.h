@@ -1,4 +1,3 @@
-```cpp
 #pragma once
 // ============================================================
 // RoboPet 업그레이드 모듈: VIP 알림 미리보기 · 폰 배터리 알림
@@ -302,9 +301,9 @@ void scHandleTodoTouch(bool nowTouch, int tx, int ty) {
       return;
     }
 
-    // 할 일 4개 슬롯 터치 (y: 44 ~ 216, 각 높이 42)
-    if (scLastY >= 44 && scLastY < 216 && scTodoCount > 0) {
-      int idx = (scLastY - 44) / 43;
+    // 할 일 4개 슬롯 터치 (y: 42 ~ 214, 각 높이 43)
+    if (scLastY >= 42 && scLastY < 214 && scTodoCount > 0) {
+      int idx = (scLastY - 42) / 43;
       if (idx >= 0 && idx < scTodoCount) {
         scTodoDone[idx] = !scTodoDone[idx];
         scSaveTodos();
@@ -673,18 +672,18 @@ void scDrawTodoScreen() {
     canvas.drawString("전송해 보세요!", 120, 166);
   } else {
     for (int i = 0; i < scTodoCount; i++) {
-      int ry = 44 + i * 43;
+      int ry = 42 + i * 43;
       bool done = scTodoDone[i];
-      canvas.fillRoundRect(16, ry, 208, 37, 11, done ? 0x111827U : 0x162033U);
-      canvas.drawRoundRect(16, ry, 208, 37, 11, done ? 0x334155U : 0x38BDF8U);
+      canvas.fillRoundRect(16, ry, 208, 36, 11, done ? 0x111827U : 0x162033U);
+      canvas.drawRoundRect(16, ry, 208, 36, 11, done ? 0x334155U : 0x38BDF8U);
 
       // 체크박스 아이콘
       if (done) {
-        canvas.fillRoundRect(24, ry + 9, 19, 19, 5, 0x16A34AU);
-        canvas.drawLine(28, ry + 18, 32, ry + 23, TFT_WHITE);
-        canvas.drawLine(32, ry + 23, 39, ry + 14, TFT_WHITE);
+        canvas.fillRoundRect(24, ry + 8, 19, 19, 5, 0x16A34AU);
+        canvas.drawLine(28, ry + 17, 32, ry + 22, TFT_WHITE);
+        canvas.drawLine(32, ry + 22, 39, ry + 13, TFT_WHITE);
       } else {
-        canvas.drawRoundRect(24, ry + 9, 19, 19, 5, 0x38BDF8U);
+        canvas.drawRoundRect(24, ry + 8, 19, 19, 5, 0x38BDF8U);
       }
 
       canvas.setFont(&lgfx::fonts::efontKR_16);
@@ -692,11 +691,11 @@ void scDrawTodoScreen() {
       canvas.setTextColor(done ? 0x64748BU : TFT_WHITE);
       String txt = scTodoText[i];
       if (txt.length() > 26) txt = txt.substring(0, 26);
-      canvas.drawString(txt, 50, ry + 19);
+      canvas.drawString(txt, 50, ry + 18);
 
       if (done) {
         int tw = min(160, (int)canvas.textWidth(txt));
-        canvas.drawFastHLine(50, ry + 19, tw, 0x64748BU);
+        canvas.drawFastHLine(50, ry + 18, tw, 0x64748BU);
       }
     }
   }
@@ -782,4 +781,3 @@ void scDrawOverlays() {
     canvas.drawString(scBatBannerText, 120, 50);
   }
 }
-```
