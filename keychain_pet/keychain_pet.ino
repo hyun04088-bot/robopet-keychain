@@ -118,7 +118,7 @@ File uploadPhotoFile;
 File uploadVideoFile;
 
 // ============================================================
-// 3. 전체 22개 앱 목록 (4대 목차 페이지) & 상태 변수
+// 3. 전체 22개 앱 목록 & 상태 변수 (앱 원격 전환 번호 0~21 정확히 일치!)
 // ============================================================
 const uint32_t EYE_COLORS[6] = {
   0x22E8FF, 0x4ADE80, 0xFB7185, 0xFACC15, 0xC084FC, 0xF8FAFC
@@ -131,29 +131,29 @@ const char* PEN_HEX[7] = {
 };
 
 enum AppMode {
-  MODE_LAUNCHER = 0,
-  MODE_PET,
-  MODE_CAT,
-  MODE_CLOCK,
-  MODE_PHOTO,
-  MODE_COUPLE_MSG,
-  MODE_MEMO,
-  MODE_MUSIC,
-  MODE_SHUTTER,
-  MODE_SHORTS,
-  MODE_STEP,
-  MODE_GAME,
-  MODE_CALC,
-  MODE_FLASH,
-  MODE_WEATHER,
-  MODE_BUS,
-  MODE_FINDER,
-  MODE_TODO,
-  MODE_AQUARIUM,
-  MODE_NAV,
-  MODE_VIDEO,
-  MODE_FEED,
-  MODE_WIFI_SETUP
+  MODE_LAUNCHER   = 0,
+  MODE_PET        = 1,
+  MODE_CAT        = 2,
+  MODE_CLOCK      = 3,
+  MODE_PHOTO      = 4,
+  MODE_COUPLE_MSG = 5,
+  MODE_MEMO       = 6,
+  MODE_MUSIC      = 7,
+  MODE_SHUTTER    = 8,
+  MODE_SHORTS     = 9,
+  MODE_STEP       = 10,
+  MODE_GAME       = 11,
+  MODE_CALC       = 12,
+  MODE_FLASH      = 13,
+  MODE_WEATHER    = 14,
+  MODE_BUS        = 15,
+  MODE_FINDER     = 16,
+  MODE_TODO       = 17,
+  MODE_AQUARIUM   = 18,
+  MODE_NAV        = 19,
+  MODE_VIDEO      = 20,
+  MODE_FEED       = 21,
+  MODE_WIFI_SETUP = 22
 };
 enum Mood { MOOD_NORMAL = 0, MOOD_HAPPY, MOOD_DIZZY, MOOD_SURPRISED, MOOD_GRUMPY };
 
@@ -302,7 +302,7 @@ bool isPlaying = true, isMuted = false;
 float marqueeX = 0;
 int btnFlash[6] = {0, 0, 0, 0, 0, 0};
 
-// BLE 스레드 안전 수신 큐 (1,000+ 짤피드 청크 고속 수신을 위해 32슬롯)
+// BLE 스레드 안전 수신 큐 (1,000+ 짤피드 청크 고속 수신용 32슬롯)
 portMUX_TYPE bleMux = portMUX_INITIALIZER_UNLOCKED;
 static const int BLE_DRAW_Q_LEN = 32;
 char bleDrawQueue[BLE_DRAW_Q_LEN][256];
@@ -1467,10 +1467,12 @@ void openApp(AppMode m) {
   memoEditMode = false;
   shutterCounting = false;
   if (m != MODE_GAME)  bgmSetTrack(BGM_NONE);
+  if (m != MODE_VIDEO && vfPsramBuf != nullptr) vfFreeBuffer(); // 미사용 영상 PSRAM 즉시 해제
   if (m == MODE_MEMO)  memoHintUntilMs = millis() + 3500;
   if (m == MODE_FLASH) flashHintUntilMs = millis() + 2800;
   if (m == MODE_PHOTO) photoHudUntilMs = millis() + 3000;
   if (m == MODE_GAME)  mgOpenHub();
+  if (m == MODE_TODO)  sendBleDrawMsg("REQ:O");
   if (m == MODE_NAV)   sendBleDrawMsg("REQ:V");
   if (m == MODE_VIDEO) { vfHudUntilMs = millis() + 2600; if (vfPsramBuf == nullptr) vfScanSlots(); }
   if (m == MODE_FEED)  fdOnEnter();
