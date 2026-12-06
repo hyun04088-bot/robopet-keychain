@@ -1,11 +1,14 @@
-```cpp
 #pragma once
 // ============================================================
 // RoboPet 3단계 모듈: 날씨 · 버스 · 찾기 · 어플 원격제어(M: / M:AUTO)
+//   - 수정: M:BGM / M:FEED / M:BOOT / M:MOOD 명령을 가로채지 않도록 return false 처리
+//   - 수정: M:APP / M:AUTO 전환 시 openApp() 정식 호출로 BGM 정지 & PSRAM 안전 해제
 // 위치: keychain_pet/live_widgets.h
 // ============================================================
 #include <BLEScan.h>
 #include <BLEAdvertisedDevice.h>
+
+void openApp(AppMode m);
 
 static bool lwWeatherReady = false;
 static float lwTemp = 0.0f;
@@ -89,7 +92,7 @@ int lwGetRemainingBusMin(int idx) {
 bool lwProcessBle(const char* cmd) {
   if (!cmd || !cmd[0]) return false;
 
-  // 🎛️ 어플 원격 제어 & 블루투스 자동 전환 명령 (M:COL / M:SND / M:APP / M:BRT / M:AUTO)
+  // 어플 원격 제어 & 블루투스 자동 전환 명령 (COL / SND / APP / AUTO / BRT 만 처리)
   if (cmd[0] == 'M' && cmd[1] == ':') {
     String s(cmd + 2);
     if (s.startsWith("COL,")) {
@@ -97,44 +100,41 @@ bool lwProcessBle(const char* cmd) {
       prefs.putUChar("color", eyeColorIdx);
       markActivity();
       sfxClick();
+      return true;
     } else if (s.startsWith("SND,")) {
       soundOn = (s.substring(4).toInt() == 1);
       prefs.putBool("sound", soundOn);
       if (soundOn) sfxClick();
+      return true;
     } else if (s.startsWith("APP,")) {
       int m = (int)s.substring(4).toInt();
       if (m >= MODE_LAUNCHER && m < MODE_WIFI_SETUP) {
-        appMode = (AppMode)m;
-        memoEditMode = false;
-        shutterCounting = false;
+        openApp((AppMode)m);
         markActivity();
-        applyCurrentBrightness();
-        sfxSwipe();
       }
+      return true;
     } else if (s.startsWith("AUTO,")) {
-      // M:AUTO,모드번호,안내문구 (예: M:AUTO,7,이어폰 연결 → 음악)
       String body = s.substring(5);
       int c1 = body.indexOf(',');
       int m = (c1 > 0) ? (int)body.substring(0, c1).toInt() : (int)body.toInt();
       String label = (c1 > 0 && c1 + 1 < (int)body.length()) ? body.substring(c1 + 1) : "블루투스 자동 전환";
       label.trim();
       if (m >= MODE_LAUNCHER && m < MODE_WIFI_SETUP) {
-        appMode = (AppMode)m;
-        memoEditMode = false;
-        shutterCounting = false;
+        openApp((AppMode)m);
         lwAutoBannerText = label;
         lwAutoBannerUntilMs = millis() + 3800UL;
         markActivity();
-        applyCurrentBrightness();
-        sfxSwipe();
       }
+      return true;
     } else if (s.startsWith("BRT,")) {
       int b = constrain((int)s.substring(4).toInt(), 30, 255);
       screenAwake = true;
       isDimmed = false;
       tft.setBrightness(b);
+      return true;
     }
-    return true;
+    // M:BGM, M:FEED, M:BOOT, M:MOOD 등은 다음 모듈(feed_receiver / couple_magic)로 넘김!
+    return false;
   }
 
   if (cmd[0] == 'W' && cmd[1] == ':') {
@@ -456,7 +456,7 @@ void lwDrawWeatherScreen(uint32_t frame) {
     canvas.setFont(&lgfx::fonts::efontKR_16); canvas.setTextDatum(MC_DATUM); canvas.setTextColor(0x94A3B8U);
     canvas.drawString("날씨 대기 중", 164, 96);
     canvas.setFont(&lgfx::fonts::efontKR_12);
-    canvas.drawString("RoboPet 어플과 연결 시", 120, 158);
+    canvas.drawString("DUO RING 어플과 연결 시", 120, 158);
     canvas.drawString("현재 위치 날씨가 자동 동기화!", 120, 178);
   }
 
@@ -476,7 +476,7 @@ void lwDrawBusScreen() {
   if (!lwBusReady || (!lwBuses[0].valid && !lwBuses[1].valid)) {
     canvas.setFont(&lgfx::fonts::efontKR_16); canvas.setTextColor(0xFACC15U); canvas.drawString("출퇴근 버스 알림", 120, 118);
     canvas.setFont(&lgfx::fonts::efontKR_12); canvas.setTextColor(0x94A3B8U);
-    canvas.drawString("RoboPet 어플 [찾기·날씨]에서", 120, 148);
+    canvas.drawString("DUO RING 어플 [설정] 탭에서", 120, 148);
     canvas.drawString("버스 정보를 전송해 주세요!", 120, 168);
   } else {
     for (int i = 0; i < 2; i++) {
@@ -537,7 +537,7 @@ void lwDrawFinderScreen(uint32_t frame) {
     canvas.setFont(&lgfx::fonts::efontKR_12);
     canvas.setTextColor(bleConnected ? 0x4ADE80U : 0xFB7185U);
     canvas.drawString(bleConnected ? "터치하면 폰에서 최대 알람!" : "먼저 폰과 BLE 연결 필요", 120, 232);
-    canvas.setTextColor(0x64748BU); canvas.drawString("(RoboPet 어플 연동 작동)", 120, 250);
+    canvas.setTextColor(0x64748BU); canvas.drawString("(DUO RING 어플 연동 작동)", 120, 250);
 
   } else if (lwFinderTab == 1) {
     if (!lwTracking) {
@@ -618,7 +618,6 @@ void lwDrawAlarmOverlay() {
     return;
   }
 
-  // 블루투스 자동 전환 배너 (이어폰/차량 연결 시 3.8초 표시)
   if (millis() < lwAutoBannerUntilMs && lwAutoBannerText.length() > 0) {
     canvas.fillRoundRect(16, 34, 208, 30, 14, 0x0F172AU);
     canvas.drawRoundRect(16, 34, 208, 30, 14, 0x38BDF8U);
@@ -628,4 +627,3 @@ void lwDrawAlarmOverlay() {
     canvas.drawString(lwAutoBannerText, 120, 49);
   }
 }
-```
