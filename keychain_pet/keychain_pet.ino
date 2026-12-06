@@ -880,6 +880,7 @@ void enterWifiSetupMode();
 #include "nav_aquarium.h"
 #include "video_frame.h"
 #include "feed_receiver.h"
+#include "couple_magic.h"
 
 // ============================================================
 // 10. BLE 수신 명령 처리 (모든 모듈 라우팅)
@@ -911,6 +912,7 @@ void processBleIncoming() {
     if (scProcessBle(cmd)) continue;
     if (naProcessBle(cmd)) continue;
     if (fdProcessBle(cmd)) continue;
+    if (cmProcessBle(cmd)) continue;
 
     if (cmd[0] == 'C') {
       drawBuf.fillScreen(TFT_BLACK); hasDrawing = false; memoEditMode = false;
@@ -919,7 +921,7 @@ void processBleIncoming() {
       if (saveDrawing()) sfxHappy();
       markActivity();
     } else if (cmd[0] == 'H') {
-      memoEditMode = false; appMode = MODE_PET; markActivity(); setMood(MOOD_HAPPY, 4500);
+      memoEditMode = false; appMode = MODE_PET; markActivity(); cmOnHeartReceived(); setMood(MOOD_HAPPY, 4500);
     } else if (cmd[0] == 'Q' && cmd[1] == ':') {
       int idx = constrain(atoi(cmd + 2), 0, 5);
       couplePopupIdx = idx;
@@ -1489,10 +1491,10 @@ void handleTouch() {
     markActivity();
     if (wasOff) { sfxBoot(); return; }
   }
-
-  // 원격 분실 사이렌 · VIP 알림 팝업 · 타이머 알람 최우선 처리
+  // 원격 분실 사이렌 · VIP 알림 팝업 · 타이머 알람 · 커플 축하 팝업 최우선 처리
   if (lwHandleAlarmTouch(nowTouch)) return;
   if (scHandleOverlayTouch(nowTouch)) return;
+  if (cmHandleOverlayTouch(nowTouch)) return;
 
   // 커플 알림 팝업이 떠 있을 때 터치하면 닫기
   if (couplePopupIdx >= 0 && millis() < couplePopupUntilMs) {
@@ -2212,6 +2214,7 @@ void setup() {
   naInit();
   vfInit();
   fdInit();
+  cmInit();
 
   tft.init(); tft.setRotation(0); tft.setBrightness(BRIGHT_ACTIVE);
   canvas.setPsram(true);   canvas.setColorDepth(16);   canvas.createSprite(240, 280);
@@ -2228,6 +2231,7 @@ void setup() {
   setCpuFrequencyMhz(80);
   lastActivityMs = millis();
   sfxBoot();
+  cmPlayBootAnimation();
 }
 
 void loop() {
@@ -2259,6 +2263,7 @@ void loop() {
   naUpdate();
   vfUpdate();
   fdUpdate();
+  cmUpdate();
 
   if (appMode == MODE_PHOTO && photoSlideshow && photoCount > 1 && millis() - lastSlideMs > 5000) {
     lastSlideMs = millis();
@@ -2325,5 +2330,6 @@ void loop() {
   drawCouplePopupOverlay();
   scDrawOverlays();
   lwDrawAlarmOverlay();
+  cmDrawOverlays(frame);
   canvas.pushSprite(0, 0);
 }
