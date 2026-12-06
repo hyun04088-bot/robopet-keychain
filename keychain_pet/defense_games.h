@@ -933,7 +933,7 @@ static void tdDrawScreen(uint32_t frame) {
   mgDrawBackChip("<허브");
   if (tdState == 1) {
     char hud[32];
-    snprintf(hud, sizeof(hud), "W%d %dG ♥%d", tdWave, tdGold, tdLives);
+    snprintf(hud, sizeof(hud), "W%d %dG HP:%d", tdWave, tdGold, tdLives);
     canvas.setFont(&lgfx::fonts::Font0);
     canvas.setTextDatum(TC_DATUM);
     canvas.setTextColor(0xFACC15U);
@@ -1078,7 +1078,7 @@ static void cdDrawScreen(uint32_t frame) {
   mgDrawBackChip("<허브");
   if (cdState == 1) {
     char hud[32];
-    snprintf(hud, sizeof(hud), "W%d  K:%d  성벽%d%%", cdWave, cdKills, cdWallHp);
+    snprintf(hud, sizeof(hud), "W%d K:%d HP:%d%%", cdWave, cdKills, cdWallHp);
     canvas.setFont(&lgfx::fonts::Font0);
     canvas.setTextDatum(TR_DATUM);
     canvas.setTextColor((cdWallHp > 35) ? 0xFACC15U : 0xFB7185U);
