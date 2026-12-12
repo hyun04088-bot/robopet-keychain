@@ -1,6 +1,6 @@
 #pragma once
 // ============================================================
-// DUO RING 9단계 모듈: 커플 매직 4대 기능 (couple_magic.h)
+// DUO RING 9단계 모듈: 커플 매직 4대 기능 (couple_magic.h — 최종 검증본)
 //   1) 커스텀 PixelFX 부팅 로고 4종 (M:BOOT,0..3[,이니셜] / M:BOOT_TEST)
 //   2) 커플 근접 만남 자동 감지 팝업 & 누적 카운터 (CM:MEET,횟수[,장소])
 //   3) 데이트·영화 취향 매칭 스와이프 폭죽 팝업 (CM:MATCH,제목)
@@ -8,17 +8,10 @@
 // 위치: keychain_pet/couple_magic.h
 // ============================================================
 
-// ------------------------------------------------------------
-// 1. 커스텀 부팅 로고 설정
-//    0: 네온 하트 폭발, 1: 사이버 스캔, 2: 도트 냥이 인사, 3: 커플 이니셜
-// ------------------------------------------------------------
-static uint8_t cmBootLogoIdx  = 0;
-static String  cmCoupleInit   = "D ♥ R";
+static uint8_t cmBootLogoIdx        = 0;
+static String  cmCoupleInit         = "D ♥ R";
 static bool    cmPendingBootPreview = false;
 
-// ------------------------------------------------------------
-// 2. 커플 만남 감지 & 취향 매칭 전체화면 축하 오버레이
-// ------------------------------------------------------------
 // overlayType: 0=없음, 1=커플 근접 만남("우리 만났다!"), 2=취향 매칭("MATCH!")
 static uint8_t       cmOverlayType    = 0;
 static String        cmOverlayTitle   = "";
@@ -26,9 +19,6 @@ static String        cmOverlaySub     = "";
 static unsigned long cmOverlayUntilMs = 0;
 static uint32_t      cmMeetCount      = 0;
 
-// ------------------------------------------------------------
-// 3. 상황 맞춤형 스마트 무드 대기화면 자동 전환
-// ------------------------------------------------------------
 static bool          cmSmartMoodOn      = true;
 static uint8_t       cmSavedEyeStyle    = 0;
 static bool          cmHeartEyeActive   = false;
@@ -36,11 +26,9 @@ static unsigned long cmHeartEyeUntilMs  = 0;
 static uint8_t       cmLastAppliedMood  = 0; // 0:미적용, 1:맑음/낮, 2:비/눈, 3:심야
 static unsigned long cmNextMoodCheckMs  = 0;
 
-static bool cmTouching = false;
+// 팝업 닫힘 후 손가락을 뗄 때까지 유령 터치 차단
+static bool cmWaitRelease = false;
 
-// ============================================================
-// 초기화
-// ============================================================
 void cmInit() {
   cmBootLogoIdx = prefs.getUChar("cm_boot", 0) % 4;
   cmCoupleInit  = prefs.getString("cm_init", "D ♥ R");
@@ -49,19 +37,17 @@ void cmInit() {
   cmNextMoodCheckMs = millis() + 8000UL;
 }
 
-// ============================================================
-// 1) 커스텀 PixelFX 부팅 애니메이션 재생 (약 1.3초)
-// ============================================================
+// 1) 커스텀 PixelFX 부팅 애니메이션 재생 (약 1.1초 · 부저 사운드 동시 출력)
 void cmPlayBootAnimation() {
   pfxClear();
   tft.setBrightness(BRIGHT_ACTIVE);
 
   const int totalFrames = 34;
   for (int f = 0; f < totalFrames; f++) {
+    updateBuzzer();
     canvas.fillScreen(0x05070EU);
 
     if (cmBootLogoIdx == 0) {
-      // 0: 네온 하트 폭발
       if (f == 4)  pfxPixelHeartBurst(120, 126);
       if (f == 12) pfxMagicBurst(120, 126, 0xFB7185U);
       int r = min(22, f * 2);
@@ -73,7 +59,6 @@ void cmPlayBootAnimation() {
       canvas.setTextColor(TFT_WHITE);
       canvas.drawString("DUO RING", 120, 192);
     } else if (cmBootLogoIdx == 1) {
-      // 1: 사이버 스캔 & 번개
       if (f == 8)  pfxLightning(28, 86, 212, 86, 0x22E8FFU);
       if (f == 18) pfxSpark(120, 140, 0x38BDF8U);
       int scanY = 56 + ((f * 6) % 168);
@@ -87,7 +72,6 @@ void cmPlayBootAnimation() {
       canvas.setTextColor(0x94A3B8U);
       canvas.drawString("SYSTEM ONLINE", 120, 152);
     } else if (cmBootLogoIdx == 2) {
-      // 2: 파스텔 도트 냥이 인사
       if (f == 10) pfxPixelHeartBurst(120, 96);
       int hop = (int)(fabsf(sinf(f * 0.25f)) * 10.0f);
       int cy = 132 - hop;
@@ -103,7 +87,6 @@ void cmPlayBootAnimation() {
       canvas.setTextColor(0x5EF9F2U);
       canvas.drawString("안녕! 오늘도 좋은 하루", 120, 204);
     } else {
-      // 3: 커플 이니셜 황금 마법진
       if (f == 6)  pfxMagicBurst(120, 132, 0xFACC15U);
       if (f == 16) pfxPixelHeartBurst(120, 132);
       canvas.drawCircle(120, 132, 58, 0xFACC15U);
@@ -120,32 +103,23 @@ void cmPlayBootAnimation() {
     pfxUpdate();
     pfxDraw();
     canvas.pushSprite(0, 0);
-    delay(32);
+    delay(30);
   }
   pfxClear();
 }
 
-// ============================================================
 // 2) 연인 하트 수신 시 스마트 무드 연동 (10분간 하트 뿅뿅 눈)
-// ============================================================
 void cmOnHeartReceived() {
   if (!cmSmartMoodOn) return;
   if (!cmHeartEyeActive) {
     cmSavedEyeStyle = rsStyleIdx;
   }
-  rsStyleIdx = 5; // 5: 하트 뿅뿅 눈
+  rsStyleIdx = 5;
   cmHeartEyeActive = true;
-  cmHeartEyeUntilMs = millis() + 600000UL; // 10분 유지
+  cmHeartEyeUntilMs = millis() + 600000UL;
 }
 
-// ============================================================
 // 3) BLE 수신 명령 처리
-//    - M:BOOT,0..3[,이니셜]
-//    - M:BOOT_TEST
-//    - M:MOOD,0|1
-//    - CM:MEET,횟수[,장소]
-//    - CM:MATCH,항목명
-// ============================================================
 bool cmProcessBle(const char* cmd) {
   if (!cmd || !cmd[0]) return false;
 
@@ -188,18 +162,14 @@ bool cmProcessBle(const char* cmd) {
     return true;
   }
 
-  // 🤝 커플 근접 만남 감지 팝업: CM:MEET,횟수[,장소]
   if (strncmp(cmd, "CM:MEET,", 8) == 0) {
     String s(cmd + 8);
     int c1 = s.indexOf(',');
     uint32_t cnt = (c1 > 0) ? (uint32_t)s.substring(0, c1).toInt() : (uint32_t)s.toInt();
-    if (cnt > 0) {
-      cmMeetCount = cnt;
-      prefs.putUInt("cm_meet", cmMeetCount);
-    } else {
-      cmMeetCount++;
-      prefs.putUInt("cm_meet", cmMeetCount);
-    }
+    if (cnt > 0) cmMeetCount = cnt;
+    else cmMeetCount++;
+    prefs.putUInt("cm_meet", cmMeetCount);
+
     String place = (c1 > 0 && c1 + 1 < (int)s.length()) ? s.substring(c1 + 1) : "오늘도 행복한 데이트!";
     place.trim();
     cmOverlayType    = 1;
@@ -213,7 +183,6 @@ bool cmProcessBle(const char* cmd) {
     return true;
   }
 
-  // 🎬 데이트 · 영화 취향 매칭 폭죽: CM:MATCH,제목
   if (strncmp(cmd, "CM:MATCH,", 9) == 0) {
     String title(cmd + 9);
     title.trim();
@@ -232,35 +201,31 @@ bool cmProcessBle(const char* cmd) {
   return false;
 }
 
-// ============================================================
-// 4) 업데이트 루프 (부팅 프리뷰 · 스마트 무드 자동 전환 · 하트 눈 복원)
-// ============================================================
+// 4) 업데이트 루프
 void cmUpdate() {
-  // 앱에서 부팅 로고 미리보기 요청 시 즉시 실행
   if (cmPendingBootPreview) {
     cmPendingBootPreview = false;
     cmPlayBootAnimation();
     return;
   }
 
-  // 10분 하트 눈 유지 후 원래 눈 스타일로 복원
   if (cmHeartEyeActive && millis() >= cmHeartEyeUntilMs) {
     cmHeartEyeActive = false;
     rsStyleIdx = cmSavedEyeStyle;
   }
 
-  // 축하 오버레이 재생 중 PixelFX 파티클 업데이트
+  // 게임 모드가 아닐 때만 오버레이용 PixelFX 업데이트 (중복 2배속 방지)
   if (cmOverlayType > 0 && millis() < cmOverlayUntilMs) {
-    pfxUpdate();
+    if (appMode != MODE_GAME) pfxUpdate();
   } else if (cmOverlayType > 0) {
     cmOverlayType = 0;
   }
 
-  // 상황 맞춤형 스마트 무드 자동 전환 (대기화면 MODE_PET / MODE_FEED 일 때만 동작)
   if (!cmSmartMoodOn || millis() < cmNextMoodCheckMs) return;
-  cmNextMoodCheckMs = millis() + 30000UL; // 30초마다 부드럽게 체크
+  cmNextMoodCheckMs = millis() + 30000UL;
 
   if (appMode != MODE_PET && appMode != MODE_FEED) return;
+  if (appMode == MODE_FEED && fdSceneIdx == 4) return; // 사용자 커스텀 짤피드는 덮어쓰지 않음
   if (cmHeartEyeActive) return;
 
   bool isRainOrSnow = lwWeatherReady &&
@@ -274,33 +239,31 @@ void cmUpdate() {
   cmLastAppliedMood = wantMood;
 
   if (wantMood == 2) {
-    // 비/눈 → 필름 야경 빗방울 셰이더
     fdSceneIdx = 1;
     appMode = MODE_FEED;
   } else if (wantMood == 3) {
-    // 심야 22시~05시 → 드림 노을 · EXIT 셰이더
     fdSceneIdx = 3;
     appMode = MODE_FEED;
-  } else if (appMode == MODE_FEED && fdSceneIdx != 4) {
-    // 맑은 낮 → 로봇 펫 대기화면 복귀 (사용자가 폰에서 보낸 커스텀 짤 4번은 유지)
+  } else if (appMode == MODE_FEED) {
     appMode = MODE_PET;
   }
 }
 
-// ============================================================
-// 5) 오버레이 터치 닫기 & 렌더링
-// ============================================================
+// 5) 오버레이 터치 닫기 (WaitRelease 방식으로 2회차 잠금·유령 터치 완전 해결)
 bool cmHandleOverlayTouch(bool nowTouch) {
+  if (cmWaitRelease) {
+    if (!nowTouch) cmWaitRelease = false;
+    return true;
+  }
   if (cmOverlayType == 0 || millis() >= cmOverlayUntilMs) return false;
-  if (nowTouch && !cmTouching) {
-    cmTouching = true;
+  if (nowTouch) {
     cmOverlayType = 0;
     cmOverlayUntilMs = 0;
+    cmWaitRelease = true;
     sfxClick();
-  } else if (!nowTouch) {
-    cmTouching = false;
+    return true;
   }
-  return true;
+  return false;
 }
 
 void cmDrawOverlays(uint32_t frame) {
@@ -312,13 +275,11 @@ void cmDrawOverlays(uint32_t frame) {
   canvas.drawRoundRect(16, 44, 208, 192, 22, borderCol);
 
   if (cmOverlayType == 1) {
-    // 만남 감지: 뛰는 두 개의 하트 아이콘
     int pulse = (int)(sinf(frame * 0.28f) * 3.0f);
     canvas.fillCircle(108, 92, 12 + pulse / 2, 0xFB7185U);
     canvas.fillCircle(132, 92, 12 + pulse / 2, 0xFB7185U);
     canvas.fillTriangle(95, 96, 145, 96, 120, 124, 0xFB7185U);
   } else {
-    // 취향 매칭: 반짝이는 별 배지
     canvas.fillCircle(120, 96, 22, 0xFACC15U);
     canvas.fillCircle(120, 96, 15, 0x0F1222U);
     canvas.setFont(&lgfx::fonts::Font4);
