@@ -14,6 +14,7 @@
   <style>
     * { -webkit-tap-highlight-color: transparent; user-select: none; }
     input, select { user-select: text; }
+    .hidden { display: none !important; }
     body {
       font-family: 'Inter', -apple-system, BlinkMacSystemFont, "Pretendard", "Apple SD Gothic Neo", sans-serif;
       background: radial-gradient(circle at 50% 0%, #1e1b4b 0%, #090d16 55%, #05070c 100%);
@@ -266,6 +267,9 @@
           <div id="mapOverlayBadge" class="absolute top-2 right-2 z-[400] px-2.5 py-1 rounded-full bg-slate-950/85 border border-slate-700 text-[10px] font-bold text-sky-300 backdrop-blur-sm">
             위치 대기 중
           </div>
+          <button id="btnCenterMap" class="absolute bottom-2 right-2 z-[400] px-2.5 py-1 rounded-full bg-slate-950/85 border border-slate-600 text-[10px] font-bold text-white active:scale-95">
+            🎯 키링 위치로
+          </button>
         </div>
 
         <div class="grid grid-cols-3 gap-1.5 text-center">
@@ -444,7 +448,7 @@
       pass: localStorage.getItem('rp_pass') || '',
       dday: localStorage.getItem('rp_dday') || '2026-01-01',
       dlabel: localStorage.getItem('rp_dlabel') || '우리 함께한 날',
-      goal: parseInt(localStorage.getItem('rp_goal') || '8000', 10),
+      goal: parseInt(localStorage.getItem('rp_goal') || '8000', 10) || 8000,
       city: localStorage.getItem('rp_city') || '서울',
       busStop: localStorage.getItem('rp_bstop') || '우리집 앞 정류장',
       bus1Num: localStorage.getItem('rp_b1n') || '146',
@@ -464,9 +468,11 @@
     const bleQueue = [];
     let bleWriting = false;
     let strokeBatch = [], batchTimer = null, receivedReplayLog = [];
-    let weatherAutoTimer = null, alarmAudioCtx = null, alarmLoopTimer = null;
+    let weatherAutoTimer = null;
+    let chimeAudioCtx = null, alarmAudioCtx = null, alarmLoopTimer = null;
 
     let leafletMap = null, keychainMarker = null, accuracyCircle = null, myPhoneMarker = null;
+    let mapHasCenteredOnce = false;
     let geoWatchId = null, liveTrackingOn = false;
     let lastPhonePos = null;
     let keychainBat = null, keychainSteps = null;
@@ -496,13 +502,21 @@
     document.getElementById('chkAntiLoss').checked = cfg.antiLoss;
     document.getElementById('privateLocKeyInput').value = cfg.privateKey;
 
+    // 안전한 날짜 파싱 (빈값/NaN 방어)
+    function parseValidDate(dateStr) {
+      const parts = String(dateStr || '').split('-').map(Number);
+      if (parts.length === 3 && parts.every(n => Number.isFinite(n) && n > 0)) {
+        return { y: parts[0], m: parts[1], d: parts[2] };
+      }
+      return { y: 2026, m: 1, d: 1 };
+    }
+
     function updateDdayPreview() {
-      const dateStr = document.getElementById('ddayDateInput').value || '2026-01-01';
+      const { y, m, d } = parseValidDate(document.getElementById('ddayDateInput').value || cfg.dday);
       const label = document.getElementById('ddayLabelInput').value.trim() || '우리 함께한 날';
       document.getElementById('previewDdayLabel').textContent = '💖 ' + label;
       const now = new Date();
       const todayMid = new Date(now.getFullYear(), now.getMonth(), now.getDate());
-      const [y, m, d] = dateStr.split('-').map(Number);
       const diff = Math.round((todayMid - new Date(y, m - 1, d)) / 86400000);
       document.getElementById('previewDdayCount').textContent = diff >= 0 ? `D+${diff + 1}` : `D-${-diff}`;
       document.getElementById('previewClockNow').textContent = now.toLocaleTimeString('ko-KR', { hour12: false });
@@ -525,18 +539,21 @@
       box.prepend(line); while (box.children.length > 40) box.removeChild(box.lastChild);
     }
 
+    // AudioContext 재사용 (6회 이후 소리 먹통 누수 수정)
     function playChime() {
       try {
         const AC = window.AudioContext || window.webkitAudioContext;
         if (!AC) return;
-        const ctx = new AC();
+        if (!chimeAudioCtx) chimeAudioCtx = new AC();
+        if (chimeAudioCtx.state === 'suspended') chimeAudioCtx.resume();
+        const t0 = chimeAudioCtx.currentTime;
         [880, 1174, 1318].forEach((freq, i) => {
-          const osc = ctx.createOscillator(), gain = ctx.createGain();
-          osc.type = 'sine'; osc.frequency.setValueAtTime(freq, ctx.currentTime + i * 0.08);
-          gain.gain.setValueAtTime(0.08, ctx.currentTime + i * 0.08);
-          gain.gain.exponentialRampToValueAtTime(0.0001, ctx.currentTime + i * 0.08 + 0.16);
-          osc.connect(gain); gain.connect(ctx.destination);
-          osc.start(ctx.currentTime + i * 0.08); osc.stop(ctx.currentTime + i * 0.08 + 0.18);
+          const osc = chimeAudioCtx.createOscillator(), gain = chimeAudioCtx.createGain();
+          osc.type = 'sine'; osc.frequency.setValueAtTime(freq, t0 + i * 0.08);
+          gain.gain.setValueAtTime(0.08, t0 + i * 0.08);
+          gain.gain.exponentialRampToValueAtTime(0.0001, t0 + i * 0.08 + 0.16);
+          osc.connect(gain); gain.connect(chimeAudioCtx.destination);
+          osc.start(t0 + i * 0.08); osc.stop(t0 + i * 0.08 + 0.18);
         });
       } catch (_) {}
     }
@@ -553,13 +570,14 @@
           if (!AC) return;
           if (!alarmAudioCtx) alarmAudioCtx = new AC();
           if (alarmAudioCtx.state === 'suspended') alarmAudioCtx.resume();
+          const t0 = alarmAudioCtx.currentTime;
           [1200, 1800, 1200].forEach((f, idx) => {
             const osc = alarmAudioCtx.createOscillator(), g = alarmAudioCtx.createGain();
-            osc.type = 'square'; osc.frequency.setValueAtTime(f, alarmAudioCtx.currentTime + idx * 0.18);
-            g.gain.setValueAtTime(0.22, alarmAudioCtx.currentTime + idx * 0.18);
-            g.gain.exponentialRampToValueAtTime(0.001, alarmAudioCtx.currentTime + idx * 0.18 + 0.16);
+            osc.type = 'square'; osc.frequency.setValueAtTime(f, t0 + idx * 0.18);
+            g.gain.setValueAtTime(0.22, t0 + idx * 0.18);
+            g.gain.exponentialRampToValueAtTime(0.001, t0 + idx * 0.18 + 0.16);
             osc.connect(g); g.connect(alarmAudioCtx.destination);
-            osc.start(alarmAudioCtx.currentTime + idx * 0.18); osc.stop(alarmAudioCtx.currentTime + idx * 0.18 + 0.17);
+            osc.start(t0 + idx * 0.18); osc.stop(t0 + idx * 0.18 + 0.17);
           });
         } catch (_) {}
       };
@@ -582,23 +600,8 @@
       return Math.round(R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a)));
     }
 
-    function initLiveMap() {
-      if (leafletMap || typeof L === 'undefined') return;
-      const initLat = lastKnownLoc ? lastKnownLoc.lat : 37.5665;
-      const initLng = lastKnownLoc ? lastKnownLoc.lng : 126.9780;
-      leafletMap = L.map('liveMap', { zoomControl: false }).setView([initLat, initLng], 16);
-      L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
-        maxZoom: 19,
-        attribution: '© OpenStreetMap'
-      }).addTo(leafletMap);
-
-      if (lastKnownLoc) updateMapMarker(lastKnownLoc);
-    }
-
-    function updateMapMarker(loc) {
-      lastKnownLoc = loc;
-      localStorage.setItem('rp_last_loc', JSON.stringify(loc));
-
+    function renderLocationTextUI(loc) {
+      if (!loc || typeof loc.lat !== 'number' || typeof loc.lng !== 'number') return;
       const isLost = loc.status === 'LOST';
       document.getElementById('lastLocTime').textContent = loc.timeStr || '';
       document.getElementById('lastLocCoord').textContent = `위도 ${loc.lat.toFixed(5)}, 경도 ${loc.lng.toFixed(5)} (${loc.reason || ''})`;
@@ -611,10 +614,33 @@
       badge.className = isLost
         ? 'absolute top-2 right-2 z-[400] px-2.5 py-1 rounded-full bg-rose-600/90 border border-rose-300 text-[10px] font-bold text-white'
         : 'absolute top-2 right-2 z-[400] px-2.5 py-1 rounded-full bg-emerald-600/90 border border-emerald-300 text-[10px] font-bold text-white';
-
       updateDistanceReadout();
+    }
+
+    // 페이지 시작 시 오프라인이어도 마지막 저장 위치 텍스트를 즉시 표시
+    if (lastKnownLoc) renderLocationTextUI(lastKnownLoc);
+
+    function initLiveMap() {
+      if (lastKnownLoc) renderLocationTextUI(lastKnownLoc);
+      if (leafletMap || typeof L === 'undefined') return;
+      const initLat = lastKnownLoc ? lastKnownLoc.lat : 37.5665;
+      const initLng = lastKnownLoc ? lastKnownLoc.lng : 126.9780;
+      leafletMap = L.map('liveMap', { zoomControl: false }).setView([initLat, initLng], 16);
+      L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+        maxZoom: 19,
+        attribution: '© OpenStreetMap'
+      }).addTo(leafletMap);
+
+      if (lastKnownLoc) updateMapMarker(lastKnownLoc, true);
+    }
+
+    function updateMapMarker(loc, forceCenter = false) {
+      lastKnownLoc = loc;
+      localStorage.setItem('rp_last_loc', JSON.stringify(loc));
+      renderLocationTextUI(loc);
 
       if (!leafletMap || typeof L === 'undefined') return;
+      const isLost = loc.status === 'LOST';
       const color = isLost ? '#f43f5e' : '#38bdf8';
       const iconHtml = `<div style="width:28px;height:28px;border-radius:50%;background:${color};border:3px solid #fff;box-shadow:0 0 14px ${color};display:flex;align-items:center;justify-content:center;font-size:14px;">${isLost ? '🚨' : '🐱'}</div>`;
       const customIcon = L.divIcon({ html: iconHtml, className: '', iconSize: [28, 28], iconAnchor: [14, 14] });
@@ -633,7 +659,11 @@
         color: color, fillColor: color, fillOpacity: 0.16, weight: 1.5
       }).addTo(leafletMap);
 
-      leafletMap.setView([loc.lat, loc.lng], Math.max(leafletMap.getZoom(), 16));
+      // 최초 1회·분실 시점·사용자가 '키링 위치로' 눌렀을 때만 시점 이동 (드래그 튕김 방지)
+      if (forceCenter || isLost || !mapHasCenteredOnce) {
+        mapHasCenteredOnce = true;
+        leafletMap.setView([loc.lat, loc.lng], Math.max(leafletMap.getZoom(), 16));
+      }
     }
 
     function updateDistanceReadout() {
@@ -654,7 +684,7 @@
       }
     }
 
-    function captureKeychainLocation(reason, status = 'LIVE') {
+    function captureKeychainLocation(reason, status = 'LIVE', forceCenter = false) {
       if (!navigator.geolocation) return;
       navigator.geolocation.getCurrentPosition((pos) => {
         const loc = {
@@ -668,7 +698,7 @@
           timeStr: new Date().toLocaleTimeString('ko-KR', { hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false })
         };
         lastPhonePos = { lat: loc.lat, lng: loc.lng };
-        updateMapMarker(loc);
+        updateMapMarker(loc, forceCenter);
         broadcastKeychainLocation(loc);
         addLog(`📍 위치 기록 (${reason}): ${loc.lat.toFixed(5)}, ${loc.lng.toFixed(5)}`);
       }, () => {}, { enableHighAccuracy: true, timeout: 8000 });
@@ -708,7 +738,7 @@
             reason: '실시간 BLE 추적',
             timeStr: new Date().toLocaleTimeString('ko-KR', { hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false })
           };
-          updateMapMarker(loc);
+          updateMapMarker(loc, false);
           broadcastKeychainLocation(loc);
         }
       }, () => {
@@ -762,14 +792,14 @@
     function syncBusToKeychain() {
       const stop = (document.getElementById('busStopInput').value.trim() || '출퇴근 정류장').replace(/[|,]/g, ' ');
       const b1n = document.getElementById('bus1Num').value.trim().replace(/[|,]/g, '');
-      const b1m = parseInt(document.getElementById('bus1Min').value || '0', 10);
-      const b1s = parseInt(document.getElementById('bus1Stops').value || '0', 10);
+      const b1m = parseInt(document.getElementById('bus1Min').value || '0', 10) || 0;
+      const b1s = parseInt(document.getElementById('bus1Stops').value || '0', 10) || 0;
       const b2n = document.getElementById('bus2Num').value.trim().replace(/[|,]/g, '');
-      const b2m = parseInt(document.getElementById('bus2Min').value || '0', 10);
-      const b2s = parseInt(document.getElementById('bus2Stops').value || '0', 10);
+      const b2m = parseInt(document.getElementById('bus2Min').value || '0', 10) || 0;
+      const b2s = parseInt(document.getElementById('bus2Stops').value || '0', 10) || 0;
       localStorage.setItem('rp_bstop', stop);
-      localStorage.setItem('rp_b1n', b1n); localStorage.setItem('rp_b1m', b1m); localStorage.setItem('rp_b1s', b1s);
-      localStorage.setItem('rp_b2n', b2n); localStorage.setItem('rp_b2m', b2m); localStorage.setItem('rp_b2s', b2s);
+      localStorage.setItem('rp_b1n', b1n); localStorage.setItem('rp_b1m', String(b1m)); localStorage.setItem('rp_b1s', String(b1s));
+      localStorage.setItem('rp_b2n', b2n); localStorage.setItem('rp_b2m', String(b2m)); localStorage.setItem('rp_b2s', String(b2s));
       if (!bleConnected) { showToast('먼저 "내 키링 BLE 연결"을 눌러주세요!'); return; }
       enqueueBlePacket(`B:${stop}|${b1n},${b1m},${b1s}|${b2n},${b2m},${b2s}`);
       showToast(`🚌 ${stop} 버스 정보 전송 완료!`);
@@ -812,8 +842,8 @@
     function getMyInboxTopic() { return `robopet_couple/${cfg.room}/to_${cfg.role}`; }
     function getPartnerTopic() { return `robopet_couple/${cfg.room}/to_${cfg.role === 'A' ? 'B' : 'A'}`; }
 
-    function connectMqtt() {
-      if (typeof mqtt === 'undefined') { showToast('인터넷 연결을 확인해 주세요.'); return; }
+    function connectMqtt(silent = false) {
+      if (typeof mqtt === 'undefined') { if (!silent) showToast('인터넷 연결을 확인해 주세요.'); return; }
       if (mqttClient) { try { mqttClient.end(true); } catch (_) {} mqttClient = null; }
       const url = cfg.broker.trim() || DEFAULT_BROKER;
       updateMqttUI(false, '연결 중...');
@@ -829,7 +859,7 @@
         mqttClient.subscribe(topics, { qos: 0 }, (err) => {
           if (!err) {
             updateMqttUI(true, `연결됨 (${cfg.role})`);
-            showToast('📡 커플 서버 연결 완료!');
+            if (!silent) showToast('📡 커플 서버 연결 완료!');
           }
         });
       });
@@ -840,7 +870,7 @@
           try {
             const loc = JSON.parse(str);
             if (loc && typeof loc.lat === 'number' && typeof loc.lng === 'number') {
-              updateMapMarker(loc);
+              updateMapMarker(loc, false);
               addLog(`📍 내 키링 위치 수신 (${loc.status}): ${loc.lat.toFixed(4)}, ${loc.lng.toFixed(4)}`);
             }
           } catch (_) {}
@@ -853,14 +883,31 @@
     }
 
     function disconnectMqtt() { if (mqttClient) { mqttClient.end(true); mqttClient = null; } updateMqttUI(false, '연결 해제됨'); }
-    function publishToPartner(cmd) {
-      if (document.getElementById('chkSelfTest').checked) handleIncomingCommand(cmd);
-      if (mqttClient && mqttConnected) mqttClient.publish(getPartnerTopic(), cmd, { qos: 0 });
+
+    // 실제 전송 여부 반환 (미연결 거짓 알림 방지)
+    function publishToPartner(cmd, silentError = false) {
+      const selfTest = document.getElementById('chkSelfTest').checked;
+      if (selfTest) handleIncomingCommand(cmd);
+      if (mqttClient && mqttConnected) {
+        mqttClient.publish(getPartnerTopic(), cmd, { qos: 0 });
+        return true;
+      }
+      if (!selfTest && !silentError) {
+        showToast('먼저 "📡 서버 연결"을 눌러주세요!');
+      }
+      return selfTest;
     }
 
     function buildNowTimeCmd() {
       const d = new Date();
       return `T:${d.getFullYear()},${d.getMonth()+1},${d.getDate()},${d.getHours()},${d.getMinutes()},${d.getSeconds()}`;
+    }
+
+    // 키링 → 연인 서버로 중계할 수 있는 커플 전용 패킷만 허용 (최신 펌웨어 내부 요청 REQ:FEED/O/V 등 차단)
+    function isPartnerForwardableCmd(text) {
+      return text === 'C' || text === 'S' || text === 'H' ||
+             text.startsWith('D:') || text.startsWith('Q:') ||
+             text.startsWith('Y:') || text.startsWith('CM:');
     }
 
     async function connectBle() {
@@ -877,7 +924,7 @@
           bleDrawRxChar = null; bleDrawTxChar = null;
           clearInterval(weatherAutoTimer);
           updateBleUI(false, '연결 끊김');
-          captureKeychainLocation('연결 끊김(분실 지점)', 'LOST');
+          captureKeychainLocation('연결 끊김(분실 지점)', 'LOST', true);
           if (!intentionalBleDisconnect && document.getElementById('chkAntiLoss').checked) {
             triggerPhoneFinderAlarm('⚠️ 키링 연결이 끊어졌어요!', '방금 끊어진 위치가 실시간 지도에 저장되었습니다.');
           } else {
@@ -894,19 +941,25 @@
           await bleDrawTxChar.startNotifications();
           bleDrawTxChar.addEventListener('characteristicvaluechanged', (ev) => {
             const text = new TextDecoder().decode(ev.target.value).trim();
+            if (!text) return;
             if (text.startsWith('K:')) {
               const parts = text.slice(2).split(',');
-              keychainBat = parseInt(parts[0], 10);
-              keychainSteps = parseInt(parts[1] || '0', 10);
-              document.getElementById('trackerBatTxt').textContent = `${keychainBat}%`;
-              captureKeychainLocation('실시간 BLE 연결', 'LIVE');
+              const bat = parseInt(parts[0], 10);
+              if (!Number.isNaN(bat)) {
+                keychainBat = bat;
+                document.getElementById('trackerBatTxt').textContent = `${keychainBat}%`;
+              }
+              keychainSteps = parseInt(parts[1] || '0', 10) || 0;
+              if (!liveTrackingOn) captureKeychainLocation('실시간 BLE 연결', 'LIVE', false);
             } else if (text === 'P:RING') {
               triggerPhoneFinderAlarm('📱 키링이 휴대폰을 찾고 있어요!', 'RoboPet 키링에서 찾기 버튼을 눌렀습니다.');
             } else if (text === 'REQ:W') {
               syncWeatherToKeychain();
             } else if (text === 'REQ:B') {
               syncBusToKeychain();
-            } else if (mqttClient && mqttConnected) {
+            } else if (text.startsWith('REQ:') || text.startsWith('O_DONE:')) {
+              addLog(`ℹ️ 키링 내부 요청(${text}) — 전용 APK 연동 항목`);
+            } else if (isPartnerForwardableCmd(text) && mqttClient && mqttConnected) {
               mqttClient.publish(getPartnerTopic(), text, { qos: 0 });
             }
           });
@@ -914,9 +967,10 @@
 
         updateBleUI(true, bleDevice.name || 'RoboPet');
         enqueueBlePacket(buildNowTimeCmd());
-        captureKeychainLocation('BLE 연결됨', 'LIVE');
+        captureKeychainLocation('BLE 연결됨', 'LIVE', true);
         startLiveGpsWatch();
         syncWeatherToKeychain();
+        clearInterval(weatherAutoTimer);
         weatherAutoTimer = setInterval(() => syncWeatherToKeychain(), 900000);
         showToast('🔗 키링 연결 + 위치 기록 & 날씨 동기화 시작!');
       } catch (_) { updateBleUI(false, '미연결'); }
@@ -967,6 +1021,11 @@
       else if (cmd.startsWith('Q:')) {
         const idx = Math.max(0, Math.min(5, parseInt(cmd.slice(2), 10) || 0));
         showHeartEffect(QUICK_TALK_TEXT[idx]); playChime(); showToast(`💌 연인 톡톡: ${QUICK_TALK_TEXT[idx]}`);
+      } else if (cmd.startsWith('CM:MEET,')) {
+        showHeartEffect('우리 만났다! 💖'); playChime(); showToast('💖 커플 만남 알림 도착!');
+      } else if (cmd.startsWith('CM:MATCH,')) {
+        const title = cmd.slice(9).trim();
+        showHeartEffect(`MATCH! ${title}`); playChime(); showToast(`🎉 취향 MATCH: ${title}`);
       } else if (cmd.startsWith('Y:')) { showToast('💖 연인이 디데이를 동기화했어요!'); playChime(); }
       else if (cmd.startsWith('D:')) {
         receivedReplayLog.push(cmd); if (receivedReplayLog.length > 400) receivedReplayLog.shift();
@@ -997,7 +1056,7 @@
       while (strokeBatch.length > 0) {
         const first = strokeBatch[0], segs = [];
         while (strokeBatch.length > 0 && segs.length < 7 && strokeBatch[0].col === first.col && strokeBatch[0].rad === first.rad) segs.push(strokeBatch.shift().seg);
-        publishToPartner(`D:${first.col},${first.rad},${segs.join(';')}`);
+        publishToPartner(`D:${first.col},${first.rad},${segs.join(';')}`, true);
       }
     }
 
@@ -1013,7 +1072,9 @@
     sendCanvas.addEventListener('pointerup', () => { isDrawing = false; flushStrokeBatch(); });
     sendCanvas.addEventListener('pointercancel', () => { isDrawing = false; flushStrokeBatch(); });
 
-    function sendQuickTalk(idx) { publishToPartner(`Q:${idx}`); showToast(`💌 "${QUICK_TALK_TEXT[idx]}" 전송 완료!`); }
+    function sendQuickTalk(idx) {
+      if (publishToPartner(`Q:${idx}`)) showToast(`💌 "${QUICK_TALK_TEXT[idx]}" 전송 완료!`);
+    }
     function stampShape(kind) {
       let pts = [], col = curColor === '000000' ? 'FB7185' : curColor;
       if (kind === 'heart') {
@@ -1030,7 +1091,9 @@
         for (let a = 0.2*Math.PI; a <= 0.8*Math.PI; a += 0.18) pts.push([Math.round(120+Math.cos(a)*34), Math.round(148+Math.sin(a)*28)]);
       }
       for (let i = 1; i < pts.length; i++) { drawSegment(sendCtx, pts[i-1][0], pts[i-1][1], pts[i][0], pts[i][1], col, 4); queueStroke(pts[i-1][0], pts[i-1][1], pts[i][0], pts[i][1], col, 4); }
-      flushStrokeBatch(); showToast('✨ 스탬프 전송!');
+      flushStrokeBatch();
+      if (mqttConnected || document.getElementById('chkSelfTest').checked) showToast('✨ 스탬프 전송!');
+      else showToast('스탬프를 그렸어요! (연인 전송은 서버 연결 필요)');
     }
 
     document.querySelectorAll('.swatch-btn').forEach(btn => btn.addEventListener('click', () => {
@@ -1038,12 +1101,24 @@
       btn.classList.add('active'); curColor = btn.dataset.color;
     }));
     document.getElementById('penSize').addEventListener('input', (e) => { penRadius = parseInt(e.target.value, 10); document.getElementById('penSizeVal').textContent = penRadius + 'px'; });
-    document.getElementById('btnClearRemote').addEventListener('click', () => { clearCanvasCtx(sendCtx); publishToPartner('C'); showToast('🗑️ 지웠어요!'); });
-    document.getElementById('btnSaveRemote').addEventListener('click', () => { flushStrokeBatch(); publishToPartner('S'); showToast('💾 저장 신호 발송!'); });
-    document.getElementById('btnSendHeart').addEventListener('click', () => { publishToPartner('H'); showToast('💓 하트 콕 찌르기 발송!'); });
-    document.getElementById('btnConnectMqtt').addEventListener('click', () => mqttConnected ? disconnectMqtt() : connectMqtt());
+    document.getElementById('btnClearRemote').addEventListener('click', () => {
+      clearCanvasCtx(sendCtx);
+      if (publishToPartner('C')) showToast('🗑️ 지웠어요!');
+    });
+    document.getElementById('btnSaveRemote').addEventListener('click', () => {
+      flushStrokeBatch();
+      if (publishToPartner('S')) showToast('💾 저장 신호 발송!');
+    });
+    document.getElementById('btnSendHeart').addEventListener('click', () => {
+      if (publishToPartner('H')) showToast('💓 하트 콕 찌르기 발송!');
+    });
+    document.getElementById('btnConnectMqtt').addEventListener('click', () => mqttConnected ? disconnectMqtt() : connectMqtt(false));
     document.getElementById('btnConnectBle').addEventListener('click', () => bleConnected ? disconnectBle() : connectBle());
     document.getElementById('btnToggleLiveTrack').addEventListener('click', () => liveTrackingOn ? stopLiveGpsWatch() : startLiveGpsWatch());
+    document.getElementById('btnCenterMap').addEventListener('click', () => {
+      if (lastKnownLoc && leafletMap) leafletMap.setView([lastKnownLoc.lat, lastKnownLoc.lng], 16);
+      else showToast('아직 기록된 키링 위치가 없어요!');
+    });
     document.getElementById('btnSyncWeather').addEventListener('click', syncWeatherToKeychain);
     document.getElementById('btnSyncBus').addEventListener('click', syncBusToKeychain);
     document.getElementById('chkAntiLoss').addEventListener('change', (e) => localStorage.setItem('rp_antiloss', e.target.checked ? '1' : '0'));
@@ -1051,7 +1126,7 @@
       cfg.privateKey = document.getElementById('privateLocKeyInput').value.trim().replace(/[^a-zA-Z0-9_-]/g, '');
       document.getElementById('privateLocKeyInput').value = cfg.privateKey;
       localStorage.setItem('rp_priv_loc_key', cfg.privateKey);
-      if (mqttConnected) connectMqtt();
+      if (mqttConnected) connectMqtt(true);
       showToast(cfg.privateKey ? '🔑 기기 동기화 코드가 적용되었습니다!' : '📱 현재 폰 전용 저장으로 설정됨!');
     });
 
@@ -1060,8 +1135,8 @@
       else showToast('근처에서 "내 키링 BLE 연결" 후 눌러주세요!');
     });
     document.getElementById('btnStopKeychain').addEventListener('click', () => {
-      if (bleConnected) enqueueBlePacket('F:0');
-      showToast('🔇 키링 사이렌 끄기 전송!');
+      if (bleConnected) { enqueueBlePacket('F:0'); showToast('🔇 키링 사이렌 끄기 전송!'); }
+      else showToast('먼저 "내 키링 BLE 연결"을 눌러주세요!');
     });
     document.getElementById('btnSaveOwner').addEventListener('click', () => {
       const v = document.getElementById('ownerContactInput').value.trim();
@@ -1076,10 +1151,11 @@
     });
 
     function buildDdayCmd() {
-      const dateStr = document.getElementById('ddayDateInput').value || '2026-01-01';
+      const raw = document.getElementById('ddayDateInput').value || '2026-01-01';
+      const { y, m, d } = parseValidDate(raw);
+      const safeDate = `${y}-${String(m).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
       const label = (document.getElementById('ddayLabelInput').value.trim() || '우리 함께한 날').replace(/,/g, ' ');
-      const [y, m, d] = dateStr.split('-').map(Number);
-      localStorage.setItem('rp_dday', dateStr); localStorage.setItem('rp_dlabel', label);
+      localStorage.setItem('rp_dday', safeDate); localStorage.setItem('rp_dlabel', label);
       return `Y:${y},${m},${d},${label}`;
     }
     document.getElementById('btnSyncClockDday').addEventListener('click', () => {
@@ -1090,10 +1166,10 @@
       showToast('✅ 시간 + 디데이 + 만보기 동기화 완료!');
     });
     document.getElementById('btnSendDdayToPartner').addEventListener('click', () => {
-      publishToPartner(buildDdayCmd()); showToast('💌 연인에게 디데이 전송!');
+      if (publishToPartner(buildDdayCmd())) showToast('💌 연인에게 디데이 전송!');
     });
-    document.getElementById('roleA').addEventListener('click', () => { cfg.role = 'A'; localStorage.setItem('rp_role', 'A'); updateRoleUI(); if (mqttConnected) connectMqtt(); });
-    document.getElementById('roleB').addEventListener('click', () => { cfg.role = 'B'; localStorage.setItem('rp_role', 'B'); updateRoleUI(); if (mqttConnected) connectMqtt(); });
+    document.getElementById('roleA').addEventListener('click', () => { cfg.role = 'A'; localStorage.setItem('rp_role', 'A'); updateRoleUI(); if (mqttConnected) connectMqtt(true); });
+    document.getElementById('roleB').addEventListener('click', () => { cfg.role = 'B'; localStorage.setItem('rp_role', 'B'); updateRoleUI(); if (mqttConnected) connectMqtt(true); });
 
     const tabs = [
       { btn: document.getElementById('tabSend'),    panel: document.getElementById('panelSend'),    cls: 'bg-gradient-to-r from-pink-500 to-rose-500 text-white shadow-md' },
@@ -1135,8 +1211,11 @@
       localStorage.setItem('rp_broker', cfg.broker);
       localStorage.setItem('rp_user', cfg.user);
       localStorage.setItem('rp_pass', cfg.pass);
-      updateRoleUI(); modal.classList.add('hidden'); connectMqtt();
+      updateRoleUI(); modal.classList.add('hidden'); connectMqtt(false);
     });
+
+    // 페이지 열릴 때 커플 서버 자동 연결
+    connectMqtt(true);
   </script>
 </body>
 </html>
