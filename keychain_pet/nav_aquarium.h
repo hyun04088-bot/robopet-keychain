@@ -1,4 +1,3 @@
-```cpp
 #pragma once
 // ============================================================
 // RoboPet 6단계 모듈:
@@ -593,4 +592,3 @@ void naDrawNavScreen(uint32_t frame) {
   canvas.setTextColor(TFT_WHITE);
   canvas.drawString(naNavReady ? "경로·나침반 새로고침" : "어플에서 경로 받기", 120, 250);
 }
-```
